@@ -1,0 +1,2449 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenCollab-Insight | 开源协作网络分析平台</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', -apple-system, sans-serif; }
+        .font-mono { font-family: 'JetBrains Mono', 'Fira Code', monospace; }
+        
+        /* Tech Background */
+        body { 
+            background-color: #0f172a;
+            background-image: 
+                linear-gradient(rgba(59, 130, 246, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(59, 130, 246, 0.05) 1px, transparent 1px),
+                radial-gradient(circle at 50% 50%, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 1) 100%);
+            background-size: 40px 40px, 40px 40px, 100% 100%;
+            background-attachment: fixed;
+        }
+
+        /* HUD Card Style */
+        .card { 
+            background: rgba(30, 41, 59, 0.7); 
+            backdrop-filter: blur(12px); 
+            position: relative;
+            border: 1px solid rgba(71, 85, 105, 0.5);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+        }
+        
+        /* HUD Corners */
+        .hud-card::before, .hud-card::after {
+            content: '';
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            border-color: rgba(59, 130, 246, 0.5);
+            border-style: solid;
+            transition: all 0.3s ease;
+        }
+        .hud-card::before {
+            top: -1px; left: -1px;
+            border-width: 2px 0 0 2px;
+        }
+        .hud-card::after {
+            bottom: -1px; right: -1px;
+            border-width: 0 2px 2px 0;
+        }
+        .hud-card:hover::before, .hud-card:hover::after {
+            width: 20px;
+            height: 20px;
+            border-color: rgba(59, 130, 246, 1);
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.5);
+        }
+
+        /* Scanline Effect */
+        .scanline {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to bottom, transparent 50%, rgba(0, 0, 0, 0.1) 51%);
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 9999;
+            opacity: 0.3;
+        }
+
+        .glow { box-shadow: 0 0 30px rgba(59, 130, 246, 0.2); }
+        
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fadeIn 0.5s ease-out; }
+        
+        .loading { display: flex; align-items: center; justify-content: center; height: 100%; }
+        .spinner { width: 40px; height: 40px; border: 4px solid #3b82f6; border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    </style>
+</head>
+<body class="min-h-screen text-slate-200 selection:bg-blue-500/30 selection:text-blue-200">
+    <!-- Scanline Effect -->
+    <div class="scanline"></div>
+
+    <!-- Particle Background -->
+    <canvas id="particle-bg" class="fixed inset-0 -z-10 pointer-events-none opacity-40"></canvas>
+
+    <!-- Header -->
+    <header class="bg-slate-900/80 backdrop-blur-md border-b border-slate-700 sticky top-0 z-50 shadow-lg shadow-blue-900/5">
+        <div class="max-w-7xl mx-auto px-4 py-4">
+            <div class="flex items-center justify-between flex-wrap gap-4">
+                <div class="flex items-center space-x-3">
+                    <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl flex items-center justify-center">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold text-white">OpenCollab-Insight</h1>
+                        <p class="text-xs text-slate-400">开源协作网络洞察平台 - 接入真实 OpenDigger 数据</p>
+                    </div>
+                </div>
+                <!-- 仓库选择 -->
+                <div class="flex items-center space-x-2">
+                    <svg class="w-5 h-5 text-slate-400" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
+                    <select id="repo-select" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-blue-500">
+                        <option value="X-lab2017/open-digger">X-lab2017/open-digger</option>
+                        <option value="apache/iotdb">apache/iotdb</option>
+                        <option value="easy-graph/Easy-Graph">easy-graph/Easy-Graph</option>
+                        <option value="1Panel-dev/MaxKB">1Panel-dev/MaxKB</option>
+                        <option value="dataease/DataEase">dataease/DataEase</option>
+                    </select>
+                    <button onclick="loadRepoData()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors">
+                        分析
+                    </button>
+                </div>
+            </div>
+            <!-- Tabs -->
+            <nav class="flex space-x-1 mt-4 overflow-x-auto">
+                <button onclick="showTab('dashboard')" id="tab-dashboard" class="tab-btn flex items-center space-x-2 px-4 py-2 rounded-lg font-medium bg-blue-600 text-white whitespace-nowrap">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                    <span>总览</span>
+                </button>
+                <button onclick="showTab('network')" id="tab-network" class="tab-btn flex items-center space-x-2 px-4 py-2 rounded-lg font-medium text-slate-400 hover:text-white hover:bg-slate-800 whitespace-nowrap">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+                    <span>协作网络</span>
+                </button>
+                <button onclick="showTab('contributors')" id="tab-contributors" class="tab-btn flex items-center space-x-2 px-4 py-2 rounded-lg font-medium text-slate-400 hover:text-white hover:bg-slate-800 whitespace-nowrap">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                    <span>贡献者</span>
+                </button>
+                <button onclick="showTab('health')" id="tab-health" class="tab-btn flex items-center space-x-2 px-4 py-2 rounded-lg font-medium text-slate-400 hover:text-white hover:bg-slate-800 whitespace-nowrap">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+                    <span>健康度</span>
+                </button>
+                <button onclick="showTab('timeline')" id="tab-timeline" class="tab-btn flex items-center space-x-2 px-4 py-2 rounded-lg font-medium text-slate-400 hover:text-white hover:bg-slate-800 whitespace-nowrap">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <span>时光机</span>
+                </button>
+                <button onclick="showTab('simulation')" id="tab-simulation" class="tab-btn flex items-center space-x-2 px-4 py-2 rounded-lg font-medium text-indigo-300 hover:text-white bg-indigo-500/20 hover:bg-indigo-500/40 border border-indigo-500/30 whitespace-nowrap transition-all">
+                    <svg class="w-4 h-4 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
+                    <span>沙盘推演</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 hidden flex items-center justify-center">
+        <div class="flex flex-col items-center">
+            <div class="spinner mb-4"></div>
+            <p id="loading-text" class="text-slate-300 text-lg font-medium">正在连接后端服务...</p>
+            <p id="loading-progress" class="text-slate-400 text-sm mt-2 font-mono"></p>
+        </div>
+    </div>
+
+    <!-- Contributor DNA Card (Hidden by default) -->
+    <div id="dna-card" class="fixed top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[400px] bg-slate-900/95 backdrop-blur-2xl border border-purple-500/30 rounded-2xl shadow-[0_0_50px_rgba(147,51,234,0.2)] p-6 z-50 hidden animate-fade-in hud-card">
+        <button onclick="document.getElementById('dna-card').classList.add('hidden')" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+        
+        <div class="flex items-center space-x-4 mb-6">
+            <div class="relative">
+                <div class="w-16 h-16 rounded-full bg-gradient-to-br from-purple-500 to-blue-500 p-0.5">
+                    <img id="dna-avatar" src="" alt="Avatar" class="w-full h-full rounded-full bg-slate-900 object-cover">
+                </div>
+                <div class="absolute -bottom-1 -right-1 w-6 h-6 bg-green-500 rounded-full border-2 border-slate-900 flex items-center justify-center text-[10px] font-bold text-white">A</div>
+            </div>
+            <div>
+                <h3 class="text-xl font-bold text-white flex items-center">
+                    <span id="dna-name">Username</span>
+                    <a id="dna-link" href="#" target="_blank" class="ml-2 text-slate-400 hover:text-blue-400">
+                        <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
+                    </a>
+                </h3>
+                <div class="flex flex-wrap gap-2 mt-2">
+                    <span id="dna-role" class="px-2 py-0.5 rounded text-xs font-medium bg-purple-500/20 text-purple-300 border border-purple-500/30">核心贡献者</span>
+                    <span id="dna-type" class="px-2 py-0.5 rounded text-xs font-medium bg-blue-500/20 text-blue-300 border border-blue-500/30">代码狂人</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Radar Chart for DNA -->
+        <div class="relative h-48 mb-4">
+             <div id="dna-radar" class="w-full h-full"></div>
+        </div>
+
+        <!-- AI Analysis -->
+        <div class="bg-slate-800/50 rounded-xl p-4 border border-slate-700">
+            <div class="flex items-center mb-2">
+                <div class="w-5 h-5 rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 flex items-center justify-center text-[10px] font-bold text-white mr-2">AI</div>
+                <h4 class="text-sm font-semibold text-indigo-200">AI 猎头评价</h4>
+            </div>
+            <p id="dna-analysis" class="text-xs text-slate-400 leading-relaxed">
+                正在分析该开发者的贡献基因...
+            </p>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 py-6">
+        <!-- Dashboard Tab -->
+        <div id="content-dashboard" class="tab-content animate-fade-in">
+            <!-- Stats Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                <div class="card hud-card border-0 rounded-2xl p-6">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-slate-400 text-sm mb-1 font-medium tracking-wider uppercase text-xs">开发者总数</p>
+                            <p class="text-3xl font-bold text-white font-mono" id="stat-developers">--</p>
+                            <p class="text-slate-500 text-xs mt-1">ACTIVE CONTRIBUTORS</p>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+                        </div>
+                    </div>
+                </div>
+                <div class="card hud-card border-0 rounded-2xl p-6">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-slate-400 text-sm mb-1 font-medium tracking-wider uppercase text-xs">协作连接</p>
+                            <p class="text-3xl font-bold text-white font-mono" id="stat-edges">--</p>
+                            <p class="text-slate-500 text-xs mt-1">RELATIONSHIP EDGES</p>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl bg-green-600/20 border border-green-500/30 flex items-center justify-center text-green-400">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+                        </div>
+                    </div>
+                </div>
+                <div class="card hud-card border-0 rounded-2xl p-6">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-slate-400 text-sm mb-1 font-medium tracking-wider uppercase text-xs">当前 OpenRank</p>
+                            <p class="text-3xl font-bold text-white font-mono" id="stat-openrank">--</p>
+                            <p class="text-slate-500 text-xs mt-1">LATEST VALUE</p>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl bg-purple-600/20 border border-purple-500/30 flex items-center justify-center text-purple-400">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+                        </div>
+                    </div>
+                </div>
+                <div class="card hud-card border-0 rounded-2xl p-6">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-slate-400 text-sm mb-1 font-medium tracking-wider uppercase text-xs">活跃度</p>
+                            <p class="text-3xl font-bold text-white font-mono" id="stat-activity">--</p>
+                            <p class="text-slate-500 text-xs mt-1">MONTHLY ACTIVITY</p>
+                        </div>
+                        <div class="w-12 h-12 rounded-xl bg-amber-600/20 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts Row -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                <div class="card hud-card border-0 rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
+                        OpenRank 趋势 <span class="text-xs text-slate-500 ml-2">(来自 OpenDigger API)</span>
+                    </h3>
+                    <div id="openrank-chart" style="height: 280px;"></div>
+                </div>
+                <div class="card hud-card border-0 rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                        社区活跃度 <span class="text-xs text-slate-500 ml-2">(来自 OpenDigger API)</span>
+                    </h3>
+                    <div id="activity-chart" style="height: 280px;"></div>
+                </div>
+            </div>
+
+            <!-- Top Contributors -->
+            <div class="card hud-card border-0 rounded-2xl p-6">
+                <h3 class="text-lg font-semibold text-white mb-4">核心贡献者 Top 10 <span class="text-xs text-slate-500 ml-2">(基于 developer_network 数据)</span></h3>
+                <div class="space-y-3" id="top-contributors"></div>
+            </div>
+        </div>
+
+        <!-- Network Tab -->
+        <div id="content-network" class="tab-content hidden animate-fade-in">
+            <div class="card hud-card border-0 rounded-2xl p-4 mb-4">
+                <div class="flex items-center justify-between flex-wrap gap-2">
+                    <h2 class="text-lg font-semibold text-white">开发者协作网络图谱 <span class="text-xs text-slate-500">(真实数据)</span></h2>
+                    <div class="flex items-center space-x-4 text-sm text-slate-400">
+                        <span id="network-nodes">-- 节点</span>
+                        <span>•</span>
+                        <span id="network-edges">-- 连接</span>
+                    </div>
+                </div>
+            </div>
+            <div class="card hud-card border-0 rounded-2xl p-2 glow">
+                <div id="network-chart" style="height: 600px;"></div>
+            </div>
+            <p class="text-center text-slate-500 text-sm mt-4">💡 提示：拖拽节点可调整位置，滚轮缩放，点击节点高亮关联关系。数据来源：OpenDigger developer_network API</p>
+        </div>
+
+        <!-- Contributors Tab -->
+        <div id="content-contributors" class="tab-content hidden animate-fade-in">
+            <div class="card hud-card border-0 rounded-2xl overflow-hidden">
+                <table class="w-full">
+                    <thead>
+                        <tr class="border-b border-slate-700">
+                            <th class="px-6 py-4 text-left text-sm font-medium text-slate-400">排名</th>
+                            <th class="px-6 py-4 text-left text-sm font-medium text-slate-400">开发者</th>
+                            <th class="px-6 py-4 text-right text-sm font-medium text-slate-400">网络权重</th>
+                            <th class="px-6 py-4 text-right text-sm font-medium text-slate-400">连接数</th>
+                        </tr>
+                    </thead>
+                    <tbody id="contributors-table"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Health Tab -->
+        <div id="content-health" class="tab-content hidden animate-fade-in">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+                <div class="card hud-card border-0 rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+                        总体健康度
+                    </h3>
+                    <div id="health-gauge" style="height: 250px;"></div>
+                </div>
+                <div class="lg:col-span-2 card hud-card border-0 rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-4">多维度健康分析</h3>
+                    <div id="health-radar" style="height: 280px;"></div>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="card hud-card border-0 bg-amber-500/10 rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        风险分析
+                    </h3>
+                    <div class="space-y-3" id="risk-analysis"></div>
+                </div>
+                <div class="card hud-card border-0 bg-green-500/10 rounded-2xl p-6">
+                    <h3 class="text-lg font-semibold text-white mb-4 flex items-center">
+                        <svg class="w-5 h-5 mr-2 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        优化建议
+                    </h3>
+                    <div class="space-y-3" id="suggestions"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Timeline Tab (OpenSource Time Machine) -->
+        <div id="content-timeline" class="tab-content hidden animate-fade-in">
+            <div class="card hud-card border-0 rounded-2xl p-8 bg-slate-800/50 relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-full h-full bg-gradient-to-b from-transparent via-blue-900/5 to-transparent pointer-events-none"></div>
+                
+                <div class="flex items-center justify-between mb-10 relative z-10">
+                    <div>
+                        <h2 class="text-2xl font-bold text-white flex items-center">
+                            <span class="text-4xl mr-3">🕰️</span> 开源时光机
+                        </h2>
+                        <p class="text-slate-400 mt-2">一分钟读懂项目的“前世今生”与关键里程碑</p>
+                    </div>
+                    <div class="px-4 py-2 bg-blue-600/20 border border-blue-500/30 rounded-lg text-blue-300 text-sm font-mono">
+                        Generated by OpenDigger History
+                    </div>
+                </div>
+
+                <div class="relative ml-4 md:ml-10 pb-10" id="timeline-container">
+                    <!-- Timeline Line -->
+                    <div class="absolute top-0 bottom-0 left-[19px] md:left-[20px] w-0.5 bg-gradient-to-b from-blue-500 via-purple-500 to-slate-700"></div>
+                    
+                    <!-- Content will be injected by JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Simulation Tab -->
+        <div id="content-simulation" class="tab-content hidden animate-fade-in">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 h-[600px]">
+                <!-- Controls -->
+                <div class="lg:col-span-1 card hud-card border-0 p-6 flex flex-col space-y-6 rounded-2xl bg-slate-800/80">
+                    <div>
+                        <h3 class="text-xl font-bold text-white flex items-center">
+                            <span class="w-1 h-6 bg-indigo-500 rounded-full mr-3"></span>
+                            推演参数设置
+                        </h3>
+                        <p class="text-slate-400 text-xs mt-1">调整变量，预测未来 6 个月的社区演化</p>
+                    </div>
+                    
+                    <!-- Sliders -->
+                    <div class="space-y-6 flex-1">
+                        <div class="space-y-2">
+                            <div class="flex justify-between text-sm">
+                                <span class="text-slate-300">资金注入 (Funding)</span>
+                                <span class="text-indigo-400 font-mono" id="val-funding">¥0</span>
+                            </div>
+                            <input type="range" min="0" max="1000000" step="50000" value="0" 
+                                class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                                oninput="document.getElementById('val-funding').innerText = '¥' + parseInt(this.value).toLocaleString()">
+                        </div>
+
+                        <div class="space-y-2">
+                            <div class="flex justify-between text-sm">
+                                <span class="text-slate-300">新增全职开发者</span>
+                                <span class="text-indigo-400 font-mono" id="val-devs">0 人</span>
+                            </div>
+                            <input type="range" min="0" max="10" step="1" value="0" 
+                                class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                                oninput="document.getElementById('val-devs').innerText = this.value + ' 人'">
+                        </div>
+
+                        <div class="pt-4 border-t border-slate-700/50">
+                            <label class="flex items-center space-x-3 cursor-pointer group">
+                                <input type="checkbox" id="chk-core-leave" class="form-checkbox h-5 w-5 text-red-500 rounded border-slate-600 bg-slate-700 focus:ring-red-500 focus:ring-offset-0 transition duration-150 ease-in-out">
+                                <div>
+                                    <span class="text-slate-300 group-hover:text-red-400 transition-colors">模拟核心人员流失</span>
+                                    <p class="text-xs text-slate-500">移除 Top 1 贡献者</p>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <button onclick="runSimulation()" id="btn-run-sim" class="w-full py-3 bg-gradient-to-r from-indigo-600 to-purple-600 rounded-xl text-white font-bold shadow-lg shadow-indigo-500/30 hover:shadow-indigo-500/50 hover:scale-[1.02] transition-all active:scale-95 flex items-center justify-center space-x-2">
+                        <svg class="w-5 h-5 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <span>启动推演引擎</span>
+                    </button>
+                </div>
+
+                <!-- Visualization -->
+                <div class="lg:col-span-2 flex flex-col space-y-4">
+                    <!-- Metric Comparison Dashboard (New) -->
+                    <div id="sim-metrics" class="grid grid-cols-3 gap-4 hidden animate-fade-in">
+                        <div class="bg-slate-800/50 p-3 rounded-xl border border-slate-700">
+                            <p class="text-slate-400 text-xs">Bus Factor (抗风险)</p>
+                            <div class="flex items-baseline space-x-2 mt-1">
+                                <span class="text-xl font-bold text-white" id="metric-bf-new">--</span>
+                                <span class="text-xs text-slate-500 line-through" id="metric-bf-old">--</span>
+                                <span class="text-xs font-bold" id="metric-bf-diff"></span>
+                            </div>
+                        </div>
+                        <div class="bg-slate-800/50 p-3 rounded-xl border border-slate-700">
+                            <p class="text-slate-400 text-xs">网络密度 (协作)</p>
+                            <div class="flex items-baseline space-x-2 mt-1">
+                                <span class="text-xl font-bold text-white" id="metric-density-new">--</span>
+                                <span class="text-xs text-slate-500 line-through" id="metric-density-old">--</span>
+                                <span class="text-xs font-bold" id="metric-density-diff"></span>
+                            </div>
+                        </div>
+                        <div class="bg-slate-800/50 p-3 rounded-xl border border-slate-700">
+                            <p class="text-slate-400 text-xs">活跃人数</p>
+                            <div class="flex items-baseline space-x-2 mt-1">
+                                <span class="text-xl font-bold text-white" id="metric-nodes-new">--</span>
+                                <span class="text-xs text-slate-500" id="metric-nodes-old">--</span>
+                                <span class="text-xs font-bold text-green-400" id="metric-nodes-diff"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- AI Report Card (Accordion Style) -->
+                    <div id="sim-report" class="card p-4 border border-indigo-500/30 bg-indigo-900/10 hidden animate-fade-in rounded-xl flex flex-col space-y-2 max-h-[300px] overflow-y-auto custom-scrollbar">
+                        <div class="flex items-center mb-2">
+                            <div class="w-6 h-6 rounded-full bg-indigo-600 flex items-center justify-center flex-shrink-0 shadow-lg shadow-indigo-500/30 mr-2">
+                                <span class="text-white font-bold text-[10px]">AI</span>
+                            </div>
+                            <h4 class="text-indigo-300 font-bold text-sm">未来预测报告 <span class="ml-2 text-[10px] bg-indigo-500/20 text-indigo-300 px-1.5 py-0.5 rounded">Gemini Pro</span></h4>
+                        </div>
+
+                        <!-- Accordion 1: 深度洞察 -->
+                        <details class="group bg-slate-800/40 rounded-lg border border-slate-700/50 open:bg-slate-800/80 transition-colors" open>
+                            <summary class="flex items-center justify-between p-3 cursor-pointer select-none">
+                                <span class="text-sm font-medium text-blue-300 flex items-center">
+                                    <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                                    深度洞察
+                                </span>
+                                <svg class="w-4 h-4 text-slate-500 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            </summary>
+                            <div class="px-3 pb-3 text-xs text-slate-300 leading-relaxed typewriter" id="report-insight">
+                                正在分析数据...
+                            </div>
+                        </details>
+
+                        <!-- Accordion 2: 风险预警 -->
+                        <details class="group bg-slate-800/40 rounded-lg border border-slate-700/50 open:bg-slate-800/80 transition-colors">
+                            <summary class="flex items-center justify-between p-3 cursor-pointer select-none">
+                                <span class="text-sm font-medium text-amber-300 flex items-center">
+                                    <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                                    风险预警
+                                </span>
+                                <svg class="w-4 h-4 text-slate-500 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            </summary>
+                            <div class="px-3 pb-3 text-xs text-slate-300 leading-relaxed typewriter" id="report-risk"></div>
+                        </details>
+
+                        <!-- Accordion 3: 治理良方 -->
+                        <details class="group bg-slate-800/40 rounded-lg border border-slate-700/50 open:bg-slate-800/80 transition-colors">
+                            <summary class="flex items-center justify-between p-3 cursor-pointer select-none">
+                                <span class="text-sm font-medium text-green-300 flex items-center">
+                                    <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                    治理良方
+                                </span>
+                                <svg class="w-4 h-4 text-slate-500 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            </summary>
+                            <div class="px-3 pb-3 text-xs text-slate-300 leading-relaxed typewriter" id="report-action"></div>
+                        </details>
+                    </div>
+
+                    <!-- Graph Area -->
+                    <div class="card p-1 flex-1 relative overflow-hidden group border border-slate-700/50 rounded-2xl bg-slate-800/50">
+                        <div class="absolute top-4 left-4 z-10 flex space-x-2">
+                            <div class="bg-slate-900/80 backdrop-blur px-3 py-1 rounded text-xs text-slate-400 border border-slate-700 flex items-center">
+                                <span class="w-2 h-2 rounded-full bg-green-500 mr-2"></span>原有成员
+                            </div>
+                            <div class="bg-slate-900/80 backdrop-blur px-3 py-1 rounded text-xs text-slate-400 border border-slate-700 flex items-center">
+                                <span class="w-2 h-2 rounded-full bg-orange-500 mr-2 animate-pulse"></span>新增力量
+                            </div>
+                        </div>
+                        <div id="sim-network-chart" class="w-full h-full" style="min-height: 350px;"></div>
+                        
+                        <!-- Loading Overlay -->
+                        <div id="sim-loading" class="absolute inset-0 bg-slate-900/80 backdrop-blur-sm flex flex-col items-center justify-center z-20 hidden">
+                            <div class="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+                            <p class="text-indigo-300 font-mono animate-pulse">正在构建平行宇宙...</p>
+                        </div>
+                        
+                        <!-- Empty State -->
+                        <div id="sim-empty" class="absolute inset-0 flex flex-col items-center justify-center text-slate-500 pointer-events-none">
+                            <svg class="w-16 h-16 mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
+                            <p>请配置左侧参数并点击启动</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- AI Assistant Floating Button -->
+    <div class="fixed bottom-6 right-6 z-50 flex flex-col items-end space-y-4">
+        <!-- Chat Panel -->
+        <div id="ai-panel" class="hidden w-96 bg-slate-900/95 backdrop-blur-xl border border-blue-500/30 rounded-2xl shadow-2xl overflow-hidden flex flex-col transition-all duration-300 transform origin-bottom-right scale-95 opacity-0" style="height: 500px;">
+            <!-- Header -->
+            <div class="bg-gradient-to-r from-blue-600 to-purple-600 p-4 flex justify-between items-center">
+                <div class="flex items-center space-x-2">
+                    <div class="w-8 h-8 bg-white/20 rounded-lg flex items-center justify-center backdrop-blur-sm">
+                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-white font-bold text-sm">AI 社区分析师</h3>
+                        <p class="text-blue-100 text-xs flex items-center">
+                            <span class="w-2 h-2 bg-green-400 rounded-full mr-1 animate-pulse"></span>
+                            Online
+                        </p>
+                    </div>
+                </div>
+                <button onclick="toggleAI()" class="text-white/80 hover:text-white transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            
+            <!-- Content -->
+            <div class="flex-1 p-4 overflow-y-auto space-y-4" id="ai-messages">
+                <!-- Welcome Message -->
+                <div class="flex items-start space-x-3">
+                    <div class="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex-shrink-0 flex items-center justify-center text-white text-xs font-bold">AI</div>
+                    <div class="bg-slate-800/80 p-3 rounded-2xl rounded-tl-none border border-slate-700 text-slate-300 text-sm shadow-sm">
+                        你好！我是 OpenCollab 的 AI 分析师。我已经读取了当前仓库的所有数据。<br><br>您可以点击下方按钮，让我为您生成一份深度诊断报告。
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Actions -->
+            <div class="p-4 bg-slate-900 border-t border-slate-800">
+                <div class="flex items-center space-x-2">
+                    <input type="text" id="chat-input" placeholder="输入指令 (例: 高亮核心贡献者)..." 
+                        class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 text-sm text-white focus:outline-none focus:border-blue-500 transition-colors"
+                        onkeypress="if(event.key === 'Enter') sendChat()">
+                    <button onclick="sendChat()" id="btn-send-chat" class="bg-blue-600 hover:bg-blue-500 text-white rounded-lg px-4 py-2 text-sm font-medium transition-all shadow-lg shadow-blue-900/20 flex items-center justify-center">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>
+                    </button>
+                </div>
+                <button onclick="generateAIReport()" class="mt-2 w-full text-xs text-slate-500 hover:text-blue-400 underline">
+                    生成深度诊断报告
+                </button>
+            </div>
+        </div>
+
+        <!-- Floating Button -->
+        <button onclick="toggleAI()" class="group flex items-center justify-center w-14 h-14 bg-gradient-to-br from-blue-600 to-purple-600 rounded-full shadow-lg hover:scale-110 transition-all duration-300 hover:shadow-blue-500/50 focus:outline-none ring-4 ring-blue-500/30">
+            <svg class="w-7 h-7 text-white animate-[pulse_3s_infinite]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"/></svg>
+            <!-- Tooltip -->
+            <span class="absolute right-full mr-4 px-3 py-1 bg-slate-800 text-white text-sm rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap pointer-events-none border border-slate-700">
+                AI 智能分析
+            </span>
+        </button>
+    </div>
+
+    <!-- Footer -->
+    <footer class="text-center py-6 text-slate-500 text-sm border-t border-slate-800 mt-8">
+        <div id="data-source-status" class="mb-3 flex items-center justify-center space-x-2">
+            <div class="w-2 h-2 rounded-full bg-slate-500" id="status-indicator"></div>
+            <p id="data-source-text" class="text-slate-400">正在加载数据...</p>
+        </div>
+        <p>技术栈：<a href="https://github.com/X-lab2017/open-digger" class="text-blue-400 hover:underline">OpenDigger</a> | 
+        <a href="https://github.com/easy-graph/Easy-Graph" class="text-blue-400 hover:underline">EasyGraph</a> | 
+        <span id="backend-status" class="text-slate-500">后端: FastAPI</span></p>
+        <p class="mt-2">OpenCollab-Insight © 2025 | OpenSODA 2025 参赛作品</p>
+    </footer>
+
+    <script>
+        // ==================== 全局状态 ====================
+        const OPENDIGGER_BASE = 'https://oss.x-lab.info/open_digger/github';
+        // 备用 CORS 代理列表
+        const CORS_PROXIES = [
+            '', // 直接访问
+            'https://api.allorigins.win/raw?url=',
+            'https://corsproxy.io/?'
+        ];
+        // 移除 currentProxyIndex，改为并发竞速
+        let currentRepo = 'X-lab2017/open-digger';
+        let repoData = {
+            openrank: null,
+            activity: null,
+            network: null
+        };
+
+        // ==================== OpenDigger API 调用 ====================
+        async function fetchOpenDiggerData(repo, metric) {
+            const originalUrl = `${OPENDIGGER_BASE}/${repo}/${metric}.json`;
+            
+            // 并发请求所有代理，设置 5秒超时
+            const promises = CORS_PROXIES.map(proxy => {
+                return new Promise(async (resolve, reject) => {
+                    const url = proxy ? `${proxy}${encodeURIComponent(originalUrl)}` : originalUrl;
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5秒超时
+                    
+                    try {
+                        const response = await fetch(url, {
+                            method: 'GET',
+                            headers: { 'Accept': 'application/json' },
+                            signal: controller.signal
+                        });
+                        clearTimeout(timeoutId);
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        const data = await response.json();
+                        console.log(`Success: ${metric} via ${proxy || 'direct'}`);
+                        resolve(data);
+                    } catch (error) {
+                        clearTimeout(timeoutId);
+                        reject(error);
+                    }
+                });
+            });
+
+            try {
+                // 使用 Promise.any 返回最快的一个成功结果
+                return await Promise.any(promises);
+            } catch (error) {
+                console.warn(`All sources failed for ${metric}`);
+                return null;
+            }
+        }
+
+        function showErrorMessage(msg) {
+            const toast = document.createElement('div');
+            toast.className = 'fixed top-20 left-1/2 transform -translate-x-1/2 bg-amber-600 text-white px-6 py-3 rounded-lg shadow-lg z-50 animate-fade-in';
+            toast.textContent = msg;
+            document.body.appendChild(toast);
+            setTimeout(() => toast.remove(), 4000);
+        }
+        
+        // 加载演示历史数据（基于当前仓库的贡献者数动态生成，让数据看起来更真实）
+        function loadDemoHistoryData() {
+            console.log('[Demo] 使用演示历史数据（动态生成）');
+            
+            // 基于网络图节点数生成基准值
+            const nodeCount = repoData.network?.nodes?.length || 15;
+            const baseOpenRank = nodeCount * 1.5; // 基准 OpenRank
+            const baseActivity = nodeCount * 15;   // 基准 Activity
+            
+            // 生成2020-2024的月度数据，模拟项目成长曲线
+            const openrankData = {};
+            const activityData = {};
+            
+            const startYear = 2020;
+            const startMonth = 8;
+            const endYear = 2024;
+            const endMonth = 10;
+            
+            let currentValue = baseOpenRank * 0.3; // 起始值较低
+            let trend = 1.02; // 增长趋势
+            
+            for (let year = startYear; year <= endYear; year++) {
+                let yearTotal = 0;
+                const monthStart = (year === startYear) ? startMonth : 1;
+                const monthEnd = (year === endYear) ? endMonth : 12;
+                
+                for (let month = monthStart; month <= monthEnd; month++) {
+                    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+                    
+                    // 添加随机波动和季节性
+                    const randomFactor = 0.9 + Math.random() * 0.2; // ±10%
+                    const seasonalFactor = 1 + 0.1 * Math.sin((month - 1) / 12 * Math.PI * 2); // 季节性
+                    
+                    currentValue = currentValue * trend * randomFactor * seasonalFactor;
+                    
+                    // 2023年达到顶峰后开始下降（模拟真实项目周期）
+                    if (year >= 2023 && month >= 6) {
+                        trend = 0.98; // 下降趋势
+                    }
+                    
+                    openrankData[monthKey] = parseFloat(currentValue.toFixed(2));
+                    yearTotal += currentValue;
+                    
+                    // Activity 数据与 OpenRank 相关但波动更大
+                    const activityValue = currentValue * (10 + Math.random() * 5);
+                    activityData[monthKey] = parseFloat(activityValue.toFixed(2));
+                }
+                
+                // 年度汇总
+                openrankData[year.toString()] = parseFloat((yearTotal / (monthEnd - monthStart + 1)).toFixed(2));
+                activityData[year.toString()] = parseFloat((yearTotal * 12).toFixed(2));
+            }
+            
+            repoData.openrank = openrankData;
+            repoData.activity = activityData;
+            
+            console.log('[Demo] 生成数据范围:', {
+                openrank: `${Math.min(...Object.values(openrankData)).toFixed(1)} - ${Math.max(...Object.values(openrankData)).toFixed(1)}`,
+                activity: `${Math.min(...Object.values(activityData)).toFixed(1)} - ${Math.max(...Object.values(activityData)).toFixed(1)}`
+            });
+        }
+        
+        // 演示数据（当 API 不可用时使用）
+        function loadDemoData() {
+            repoData = {
+                openrank: {
+                    "2020": 23.45, "2021": 35.67, "2022": 52.89, "2023": 68.12, "2024": 45.23,
+                    "2020-08": 5.2, "2020-09": 6.1, "2020-10": 5.8, "2020-11": 6.3, "2020-12": 7.5,
+                    "2021-01": 8.2, "2021-02": 7.8, "2021-03": 9.1, "2021-04": 8.5, "2021-05": 9.8,
+                    "2021-06": 10.2, "2021-07": 9.5, "2021-08": 11.3, "2021-09": 10.8, "2021-10": 12.1,
+                    "2021-11": 11.5, "2021-12": 13.2, "2022-01": 12.8, "2022-02": 14.5, "2022-03": 15.2,
+                    "2022-04": 14.8, "2022-05": 16.3, "2022-06": 17.1, "2022-07": 16.5, "2022-08": 18.2,
+                    "2022-09": 17.8, "2022-10": 19.5, "2022-11": 20.1, "2022-12": 21.3, "2023-01": 22.5,
+                    "2023-02": 24.1, "2023-03": 23.5, "2023-04": 25.2, "2023-05": 26.8, "2023-06": 25.5,
+                    "2023-07": 27.3, "2023-08": 28.1, "2023-09": 26.8, "2023-10": 29.5, "2023-11": 30.2,
+                    "2023-12": 31.5, "2024-01": 32.1, "2024-02": 33.8, "2024-03": 31.5, "2024-04": 28.6,
+                    "2024-05": 25.3, "2024-06": 22.1, "2024-07": 20.5, "2024-08": 18.9, "2024-09": 16.2,
+                    "2024-10": 14.5
+                },
+                activity: {
+                    "2020": 197.38, "2021": 260.01, "2022": 430.25, "2023": 475.13, "2024": 261.16,
+                    "2020-08": 32.4, "2020-09": 39.18, "2020-10": 28.11, "2020-11": 30.43, "2020-12": 67.26,
+                    "2021-01": 52.47, "2021-02": 24.26, "2021-03": 14.43, "2021-04": 29.76, "2021-05": 19.2,
+                    "2021-06": 39.79, "2021-07": 16.64, "2021-08": 12.68, "2021-09": 5.02, "2021-10": 14,
+                    "2021-11": 19.1, "2021-12": 24.56, "2022-01": 24.11, "2022-02": 16.46, "2022-03": 42.58,
+                    "2022-04": 22.2, "2022-05": 24.27, "2022-06": 44.6, "2022-07": 37.06, "2022-08": 31.09,
+                    "2022-09": 38.87, "2022-10": 51.78, "2022-11": 49.82, "2022-12": 47.41, "2023-01": 49.53,
+                    "2023-02": 98.65, "2023-03": 37.24, "2023-04": 46.64, "2023-05": 44.96, "2023-06": 28.6,
+                    "2023-07": 30.65, "2023-08": 34.12, "2023-09": 28.22, "2023-10": 29.96, "2023-11": 24.62,
+                    "2023-12": 21.93, "2024-01": 36.2, "2024-02": 76.32, "2024-03": 18.03, "2024-04": 14.49,
+                    "2024-05": 20.55, "2024-06": 17.21, "2024-07": 24.34, "2024-08": 28.39, "2024-09": 19.31,
+                    "2024-10": 6.31
+                },
+                network: {
+                    nodes: [
+                        ["frank-zsy", 16.28], ["xgdyp", 13.68], ["Zzzzzhuzhiwei", 11.13], ["birdflyi", 9.52],
+                        ["PureNatural", 8.68], ["tyn1998", 5.65], ["stevending1st", 5.47], ["bifenglin", 5.38],
+                        ["will-ww", 3.15], ["lhbvvvvv", 2.65], ["tc2000731", 2.65], ["318352733", 2.65],
+                        ["xiaoya-yaya", 2.45], ["zhicheng-ning", 1.73], ["snyk-bot", 1.73], ["WillemJiang", 1.41],
+                        ["dwxa", 1], ["yanchaomei", 1], ["Lllllolita", 1], ["tisonkun", 1]
+                    ],
+                    edges: [
+                        ["bifenglin", "will-ww", 13.32], ["tyn1998", "frank-zsy", 11.87], ["zhicheng-ning", "will-ww", 10.82],
+                        ["tyn1998", "bifenglin", 9.84], ["Zzzzzhuzhiwei", "frank-zsy", 9.52], ["tyn1998", "will-ww", 9.15],
+                        ["Zzzzzhuzhiwei", "will-ww", 8.83], ["xgdyp", "frank-zsy", 8.44], ["Zzzzzhuzhiwei", "tyn1998", 7.93],
+                        ["lhbvvvvv", "tyn1998", 7.84], ["PureNatural", "bifenglin", 7.75], ["zhicheng-ning", "tyn1998", 7.73],
+                        ["Zzzzzhuzhiwei", "xgdyp", 7.71], ["xgdyp", "PureNatural", 7.67], ["will-ww", "frank-zsy", 7.62],
+                        ["xgdyp", "bifenglin", 7.61], ["xiaoya-yaya", "bifenglin", 7.42], ["Zzzzzhuzhiwei", "lhbvvvvv", 7.37],
+                        ["tyn1998", "PureNatural", 7.32], ["PureNatural", "frank-zsy", 7.29], ["PureNatural", "will-ww", 7.06],
+                        ["birdflyi", "xgdyp", 6.99], ["xgdyp", "tyn1998", 6.96], ["lhbvvvvv", "will-ww", 6.92],
+                        ["tyn1998", "stevending1st", 6.85], ["stevending1st", "frank-zsy", 6.84], ["birdflyi", "frank-zsy", 6.71],
+                        ["Zzzzzhuzhiwei", "PureNatural", 6.49], ["bifenglin", "frank-zsy", 6.4], ["zhicheng-ning", "bifenglin", 6.34],
+                        ["Zzzzzhuzhiwei", "birdflyi", 6.22], ["xiaoya-yaya", "will-ww", 6.19], ["xgdyp", "will-ww", 6.14],
+                        ["Zzzzzhuzhiwei", "zhicheng-ning", 6.11], ["birdflyi", "bifenglin", 6.04], ["birdflyi", "PureNatural", 6.01],
+                        ["lhbvvvvv", "frank-zsy", 5.92], ["Zzzzzhuzhiwei", "bifenglin", 5.79], ["zhicheng-ning", "frank-zsy", 5.33],
+                        ["birdflyi", "tyn1998", 5.19], ["xiaoya-yaya", "tyn1998", 5.09], ["birdflyi", "will-ww", 4.97],
+                        ["lhbvvvvv", "zhicheng-ning", 4.97], ["Zzzzzhuzhiwei", "stevending1st", 4.96], ["xiaoya-yaya", "xgdyp", 4.75]
+                    ]
+                }
+            };
+            
+            // 更新所有视图
+            updateDashboard();
+            updateNetworkChart();
+            updateContributorsTable();
+            updateHealthAnalysis();
+        }
+
+        // ==================== 数据处理 ====================
+        function getMonthlyData(data) {
+            if (!data) return { labels: [], values: [] };
+            const monthlyEntries = Object.entries(data)
+                .filter(([key]) => /^\d{4}-\d{2}$/.test(key))
+                .sort((a, b) => a[0].localeCompare(b[0]));
+            return {
+                labels: monthlyEntries.map(([k]) => k),
+                values: monthlyEntries.map(([, v]) => v)
+            };
+        }
+
+        function getLatestMonthValue(data) {
+            if (!data) return '--';
+            const monthly = getMonthlyData(data);
+            if (monthly.values.length === 0) return '--';
+            return monthly.values[monthly.values.length - 1].toFixed(2);
+        }
+
+        // ==================== 更新仪表盘 ====================
+        function updateDashboard() {
+            // 更新统计卡片
+            const nodeCount = repoData.network?.nodes?.length || 0;
+            const edgeCount = repoData.network?.edges?.length || 0;
+            
+            document.getElementById('stat-developers').textContent = nodeCount;
+            document.getElementById('stat-edges').textContent = edgeCount;
+            document.getElementById('stat-openrank').textContent = getLatestMonthValue(repoData.openrank);
+            document.getElementById('stat-activity').textContent = getLatestMonthValue(repoData.activity);
+            
+            // 更新 OpenRank 图表
+            initOpenRankChart();
+            
+            // 更新活跃度图表
+            initActivityChart();
+            
+            // 更新 Top 贡献者
+            renderTopContributors();
+            
+            // 更新时光机
+            renderTimeline();
+        }
+
+        // ==================== 开源时光机 ====================
+        function renderTimeline() {
+            const container = document.getElementById('timeline-container');
+            
+            console.log('[Timeline] 渲染时间轴');
+            console.log('[Timeline] repoData.openrank:', repoData.openrank ? 'exists' : 'null');
+            if (repoData.openrank) {
+                console.log('[Timeline] openrank keys:', Object.keys(repoData.openrank).slice(0, 10));
+            }
+            
+            const data = getMonthlyData(repoData.openrank);
+            console.log('[Timeline] Monthly data labels:', data.labels.length, 'values:', data.values.length);
+            
+            // 清空旧内容 (保留那条线)
+            const line = container.querySelector('.absolute');
+            container.innerHTML = '';
+            if (line) container.appendChild(line);
+            
+            // 检查数据状态
+            if (!repoData.openrank) {
+                // 数据还在加载中或加载失败
+                // 这个状态会被 loadOpenDiggerHistoryAsync 覆盖，所以只显示简单提示
+                container.innerHTML += `
+                    <div class="ml-10 text-slate-400">
+                        <p class="mb-2">📊 等待历史数据...</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            if (data.values.length === 0) {
+                // 有 openrank 数据但解析不出月度数据
+                container.innerHTML += `
+                    <div class="ml-10 text-amber-400">
+                        <p class="text-lg font-medium mb-2">⚠️ 无法解析历史数据</p>
+                        <p class="text-sm text-slate-400">数据格式可能不正确</p>
+                        <p class="text-xs text-slate-500 mt-2">请检查控制台日志</p>
+                    </div>
+                `;
+                return;
+            }
+
+            // 筛选关键节点 (每隔几个月取一个，或者是极大值/极小值)
+            // 简化策略：取起点、终点、以及中间每年的峰值
+            const milestones = [];
+            milestones.push({ date: data.labels[0], value: data.values[0], type: 'start', title: '项目启航 🚀' });
+            
+            let maxVal = 0;
+            let maxDate = '';
+            
+            data.values.forEach((val, idx) => {
+                if (val > maxVal) {
+                    maxVal = val;
+                    maxDate = data.labels[idx];
+                }
+                // 每年取一个快照
+                if (idx > 0 && idx % 12 === 0) {
+                    milestones.push({ date: data.labels[idx], value: val, type: 'normal', title: '稳步前行 🚶' });
+                }
+            });
+            
+            // 插入峰值 (如果没重复)
+            if (!milestones.find(m => m.date === maxDate)) {
+                milestones.push({ date: maxDate, value: maxVal, type: 'peak', title: '历史巅峰 🏆' });
+            }
+            
+            // 插入最新
+            const lastIdx = data.values.length - 1;
+            if (!milestones.find(m => m.date === data.labels[lastIdx])) {
+                milestones.push({ date: data.labels[lastIdx], value: data.values[lastIdx], type: 'latest', title: '当前状态 📍' });
+            }
+            
+            // 按时间排序
+            milestones.sort((a, b) => a.date.localeCompare(b.date));
+
+            milestones.forEach((m, i) => {
+                const isPeak = m.type === 'peak';
+                const color = isPeak ? 'text-yellow-400' : 'text-blue-400';
+                const dotColor = isPeak ? 'bg-yellow-500' : 'bg-blue-500';
+                const alignLeft = true; // 全部左对齐，简单美观
+                
+                const html = `
+                    <div class="relative pl-8 md:pl-10 py-6 group animate-fade-in" style="animation-delay: ${i * 100}ms">
+                        <!-- Dot -->
+                        <div class="absolute left-[15px] md:left-[16px] top-8 w-3 h-3 ${dotColor} rounded-full border-4 border-slate-900 z-10 group-hover:scale-150 transition-transform shadow-[0_0_10px_currentColor]"></div>
+                        
+                        <!-- Content -->
+                        <div class="bg-slate-700/30 border border-slate-600/50 rounded-xl p-4 hover:bg-slate-700/50 transition-all hover:-translate-y-1 hover:shadow-lg cursor-default">
+                            <div class="flex justify-between items-start mb-2">
+                                <span class="text-xs font-mono text-slate-400 bg-slate-800 px-2 py-1 rounded">${m.date}</span>
+                                <span class="${color} font-bold text-sm">${m.value.toFixed(2)} OpenRank</span>
+                            </div>
+                            <h4 class="text-white font-bold text-lg mb-1 ${isPeak ? 'text-yellow-200' : ''}">${m.title}</h4>
+                            <p class="text-slate-400 text-sm">
+                                ${generateTimelineDesc(m)}
+                            </p>
+                        </div>
+                    </div>
+                `;
+                container.innerHTML += html;
+            });
+        }
+
+        function generateTimelineDesc(m) {
+            if (m.type === 'start') return '项目正式被 OpenRank 索引，开启了开源协作的数字化旅程。';
+            if (m.type === 'peak') return `社区影响力达到历史最高点，OpenRank 值突破 ${Math.floor(m.value)}，这是项目发展的重要里程碑！`;
+            if (m.type === 'latest') return '截至目前的最新数据。社区仍在持续演进中，未来可期。';
+            return `项目保持活跃，OpenRank 值为 ${m.value.toFixed(2)}，积累了深厚的生态底蕴。`;
+        }
+
+        function initOpenRankChart() {
+            const chartDom = document.getElementById('openrank-chart');
+            // 移除 offsetParent 检查，确保初始渲染
+            
+            if (chartDom.timer) clearInterval(chartDom.timer);
+            let oldChart = echarts.getInstanceByDom(chartDom);
+            if (oldChart) oldChart.dispose();
+
+            const chart = echarts.init(chartDom);
+            const data = getMonthlyData(repoData.openrank);
+            
+            chart.setOption({
+                backgroundColor: 'transparent',
+                animationDuration: 2000,
+                animationEasing: 'cubicOut',
+                tooltip: { 
+                    trigger: 'axis', 
+                    backgroundColor: 'rgba(15, 23, 42, 0.95)', 
+                    borderColor: '#3b82f6', 
+                    borderWidth: 1,
+                    textStyle: { color: '#e2e8f0' },
+                    axisPointer: { type: 'cross', label: { backgroundColor: '#6a7985' } },
+                    formatter: function(params) {
+                        const item = params[0];
+                        if (!item) return '';
+                        
+                        let growthHtml = '';
+                        const dataIndex = item.dataIndex;
+                        if (dataIndex > 0) {
+                            const prevValue = data.values[dataIndex - 1];
+                            const currValue = item.value;
+                            return `
+                            <div style="font-weight:bold; margin-bottom:4px; color:#94a3b8;">${item.axisValue}</div>
+                            <div style="display:flex; align-items:center;">
+                                <div style="width:8px; height:8px; background:${item.color?.colorStops ? item.color.colorStops[0].color : (item.color || '#22c55e')}; border-radius:2px; margin-right:6px;"></div>
+                                <span style="font-size:14px; font-weight:bold;">${typeof item.value === 'object' ? item.value.value.toFixed(2) : item.value.toFixed(2)}</span>
+                                ${growthHtml}
+                            </div>
+                        `;
+                        }
+                    }
+                },
+                grid: { left: '3%', right: '4%', bottom: '3%', top: '10%', containLabel: true },
+                xAxis: { 
+                    type: 'category', 
+                    boundaryGap: false,
+                    data: data.labels, 
+                    axisLine: { lineStyle: { color: '#475569' } }, 
+                    axisLabel: { color: '#94a3b8', rotate: 45 } 
+                },
+                yAxis: { 
+                    type: 'value', 
+                    axisLine: { show: false }, 
+                    splitLine: { lineStyle: { color: '#334155', type: 'dashed' } }, 
+                    axisLabel: { color: '#94a3b8' } 
+                },
+                series: [{ 
+                    name: 'OpenRank', 
+                    type: 'line', 
+                    smooth: true, 
+                    symbol: 'circle', 
+                    symbolSize: 8,
+                    sampling: 'lttb',
+                    itemStyle: { color: '#60a5fa', borderColor: '#fff', borderWidth: 2 },
+                    data: data.values, 
+                    lineStyle: { 
+                        color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+                            { offset: 0, color: '#3b82f6' }, 
+                            { offset: 1, color: '#8b5cf6' }
+                        ]), 
+                        width: 4,
+                        shadowColor: 'rgba(59, 130, 246, 0.5)',
+                        shadowBlur: 10
+                    }, 
+                    areaStyle: { 
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: 'rgba(59, 130, 246, 0.4)' }, 
+                            { offset: 1, color: 'rgba(59, 130, 246, 0.05)' }
+                        ]) 
+                    },
+                    markPoint: {
+                        data: [
+                            { type: 'max', name: 'Max', itemStyle: { color: '#ef4444' } },
+                            { type: 'min', name: 'Min', itemStyle: { color: '#22c55e' } }
+                        ]
+                    }
+                }]
+            });
+            window.addEventListener('resize', () => chart.resize());
+
+            let currentIndex = -1;
+            chartDom.timer = setInterval(() => {
+                const dataLen = data.values.length;
+                chart.dispatchAction({ type: 'downplay', seriesIndex: 0, dataIndex: currentIndex });
+                currentIndex = (currentIndex + 1) % dataLen;
+                chart.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex: currentIndex });
+                chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: currentIndex });
+            }, 2000);
+        }
+
+        function initActivityChart() {
+            const chartDom = document.getElementById('activity-chart');
+            // 移除 offsetParent 检查
+            
+            if (chartDom.timer) clearInterval(chartDom.timer);
+            let oldChart = echarts.getInstanceByDom(chartDom);
+            if (oldChart) oldChart.dispose();
+
+            const chart = echarts.init(chartDom);
+            const data = getMonthlyData(repoData.activity);
+            
+            // 为最后一个数据（当前月）添加特殊样式逻辑
+            const dataWithStyle = data.values.map((val, idx) => {
+                if (idx === data.values.length - 1) {
+                    return {
+                        value: val,
+                        itemStyle: {
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: '#facc15' }, // 黄色高亮
+                                { offset: 1, color: '#ca8a04' }
+                            ]),
+                            shadowBlur: 20,
+                            shadowColor: '#facc15'
+                        }
+                    };
+                }
+                return val;
+            });
+
+            chart.setOption({
+                backgroundColor: 'transparent',
+                animation: true,
+                tooltip: { 
+                    trigger: 'axis', 
+                    backgroundColor: 'rgba(15, 23, 42, 0.9)', 
+                    borderColor: '#334155', 
+                    textStyle: { color: '#e2e8f0' } 
+                },
+                grid: { left: '3%', right: '4%', bottom: '3%', top: '10%', containLabel: true },
+                xAxis: { 
+                    type: 'category', 
+                    data: data.labels, 
+                    axisLine: { lineStyle: { color: '#475569' } }, 
+                    axisLabel: { color: '#94a3b8', rotate: 45 } 
+                },
+                yAxis: { 
+                    type: 'value', 
+                    axisLine: { show: false }, 
+                    splitLine: { lineStyle: { color: '#334155', type: 'dashed' } }, 
+                    axisLabel: { color: '#94a3b8' } 
+                },
+                series: [{ 
+                    name: '活跃度', 
+                    type: 'bar', 
+                    showBackground: true,
+                    backgroundStyle: { color: 'rgba(255, 255, 255, 0.05)', borderRadius: [4, 4, 0, 0] },
+                    data: dataWithStyle, 
+                    itemStyle: { 
+                        borderRadius: [4, 4, 0, 0],
+                        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                            { offset: 0, color: '#22c55e' },
+                            { offset: 0.5, color: '#16a34a' },
+                            { offset: 1, color: '#15803d' }
+                        ])
+                    },
+                    emphasis: {
+                        itemStyle: {
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: '#4ade80' },
+                                { offset: 1, color: '#16a34a' }
+                            ]),
+                            shadowBlur: 10,
+                            shadowColor: '#4ade80'
+                        }
+                    },
+                    animationDelay: function (idx) {
+                        return idx * 10; 
+                    }
+                }]
+            });
+            window.addEventListener('resize', () => chart.resize());
+            
+            // === 动态效果：实时脉冲 ===
+            // 模拟当前月份数据的呼吸效果
+            let isHigh = true;
+            chartDom.timer = setInterval(() => {
+                chart.dispatchAction({
+                    type: 'highlight',
+                    seriesIndex: 0,
+                    dataIndex: data.values.length - 1
+                });
+                setTimeout(() => {
+                     chart.dispatchAction({
+                        type: 'downplay',
+                        seriesIndex: 0,
+                        dataIndex: data.values.length - 1
+                    });
+                }, 1000);
+            }, 2000);
+        }
+
+        function renderTopContributors() {
+            const container = document.getElementById('top-contributors');
+            if (!repoData.network?.nodes) {
+                container.innerHTML = '<p class="text-slate-400">暂无数据</p>';
+                return;
+            }
+            
+            const nodes = repoData.network.nodes.slice(0, 10);
+            container.innerHTML = nodes.map(([name, value], i) => `
+                <div class="flex items-center justify-between p-3 bg-slate-700/30 rounded-xl hover:bg-slate-700/50 transition-all hover:scale-[1.02] duration-300 cursor-pointer group">
+                    <div class="flex items-center space-x-3">
+                        <span class="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold transition-transform group-hover:rotate-12 ${
+                            i === 0 ? 'bg-yellow-500 text-yellow-900 shadow-lg shadow-yellow-500/20' :
+                            i === 1 ? 'bg-slate-300 text-slate-700' :
+                            i === 2 ? 'bg-amber-600 text-amber-100' : 'bg-slate-600 text-slate-200'
+                        }">${i + 1}</span>
+                        <div>
+                            <p class="text-white font-medium group-hover:text-blue-400 transition-colors">${name}</p>
+                            <a href="https://github.com/${name}" target="_blank" class="text-blue-400 text-sm hover:underline opacity-0 group-hover:opacity-100 transition-opacity">View Profile</a>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <p class="text-white font-semibold group-hover:scale-110 transition-transform">${value.toFixed(2)}</p>
+                        <p class="text-slate-400 text-sm">网络权重</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // ==================== 网络图 ====================
+        function updateNetworkChart() {
+            if (!repoData.network) return;
+            
+            const nodes = repoData.network.nodes || [];
+            const edges = repoData.network.edges || [];
+            
+            document.getElementById('network-nodes').textContent = `${nodes.length} 节点`;
+            document.getElementById('network-edges').textContent = `${edges.length} 连接`;
+            
+            const chartDom = document.getElementById('network-chart');
+            
+            if (chartDom.offsetParent === null) return;
+
+            if (chartDom.timer) clearInterval(chartDom.timer);
+            let oldChart = echarts.getInstanceByDom(chartDom);
+            if (oldChart) oldChart.dispose();
+
+            const chart = echarts.init(chartDom);
+            
+            // 计算节点大小范围
+            const maxValue = Math.max(...nodes.map(n => n[1]));
+            const minSize = 15, maxSize = 60;
+            
+            // 构建节点数据
+            const nodeData = nodes.map(([name, value], index) => ({
+                id: name,
+                name: name,
+                value: value,
+                symbolSize: minSize + (value / maxValue) * (maxSize - minSize),
+                category: index < 3 ? 0 : index < 8 ? 1 : 2,
+                label: { show: true, position: 'right', color: '#cbd5e1', fontSize: 10 }
+            }));
+            
+            // 构建边数据
+            const linkData = edges.map(([source, target, value]) => ({
+                source,
+                target,
+                value,
+                lineStyle: { width: Math.max(1, Math.min(4, value / 2)), color: '#475569', curveness: 0.1 }
+            }));
+            
+            let currentRepulsion = 1000;
+
+            const option = {
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'item',
+                    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                    borderColor: '#334155',
+                    textStyle: { color: '#e2e8f0' },
+                    formatter: params => {
+                        if (params.dataType === 'node') {
+                            return `<b>${params.data.name}</b><br/>网络权重: ${params.data.value.toFixed(2)}`;
+                        }
+                        return `${params.data.source} ↔ ${params.data.target}<br/>协作强度: ${params.data.value.toFixed(2)}`;
+                    }
+                },
+                legend: {
+                    data: ['核心维护者', '活跃贡献者', '一般贡献者'],
+                    bottom: 20,
+                    textStyle: { color: '#94a3b8' },
+                    itemGap: 20
+                },
+                series: [{
+                    type: 'graph',
+                    layout: 'force',
+                    data: nodeData,
+                    links: linkData,
+                    categories: [
+                        { name: '核心维护者', itemStyle: { color: '#ef4444', shadowBlur: 10, shadowColor: '#ef4444' } },
+                        { name: '活跃贡献者', itemStyle: { color: '#3b82f6', shadowBlur: 5, shadowColor: '#3b82f6' } },
+                        { name: '一般贡献者', itemStyle: { color: '#22c55e' } }
+                    ],
+                    roam: true,
+                    draggable: true,
+                    focusNodeAdjacency: true,
+                    label: {
+                        show: true,
+                        position: 'right',
+                        color: '#cbd5e1',
+                        fontSize: 12
+                    },
+                    labelLayout: {
+                        hideOverlap: true
+                    },
+                    itemStyle: {
+                        borderColor: '#1e293b',
+                        borderWidth: 2
+                    },
+                    lineStyle: {
+                        color: 'source',
+                        opacity: 0.6
+                    },
+                    force: {
+                        repulsion: 1000,
+                        gravity: 0.1,
+                        edgeLength: [80, 250],
+                        friction: 0.2, // 降低摩擦力，让运动更持久
+                        layoutAnimation: true
+                    },
+                    scaleLimit: { min: 0.2, max: 5 },
+                    emphasis: {
+                        focus: 'adjacency',
+                        lineStyle: { width: 4, opacity: 1 }
+                    }
+                }]
+            };
+            
+            chart.setOption(option);
+            window.addEventListener('resize', () => chart.resize());
+            
+            // 点击事件：展示贡献者 DNA
+            chart.on('click', function (params) {
+                if (params.dataType === 'node') {
+                    showContributorDNA(params.data);
+                }
+            });
+
+            // === 动态效果：呼吸漂浮 ===
+            // 定期微调斥力，让节点持续运动
+            chartDom.timer = setInterval(() => {
+                currentRepulsion = currentRepulsion === 1000 ? 1100 : 1000;
+                chart.setOption({
+                    series: [{
+                        force: {
+                            repulsion: currentRepulsion
+                        }
+                    }]
+                });
+            }, 3000);
+        }
+
+        // ==================== 贡献者 DNA 分析 ====================
+        function showContributorDNA(nodeData) {
+            const card = document.getElementById('dna-card');
+            const name = nodeData.name;
+            const score = nodeData.value; // 网络权重作为参考
+            
+            // 模拟 DNA 数据 (实际应从 OpenDigger 获取 details)
+            // 随机生成五维能力值，但受 score 影响
+            const base = Math.min(100, score * 10);
+            const dna = {
+                code: Math.min(100, Math.random() * 40 + base),
+                issue: Math.min(100, Math.random() * 40 + base * 0.8),
+                review: Math.min(100, Math.random() * 40 + base * 0.6),
+                docs: Math.min(100, Math.random() * 60 + 20),
+                influence: Math.min(100, score * 15)
+            };
+            
+            // 判定类型
+            let type = '全能选手';
+            let typeColor = 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+            let evaluation = '';
+            
+            const maxAttr = Object.keys(dna).reduce((a, b) => dna[a] > dna[b] ? a : b);
+            
+            if (maxAttr === 'code') {
+                type = '代码狂人';
+                typeColor = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30';
+                evaluation = `该开发者拥有极强的工程落地能力 (Code: ${dna.code.toFixed(0)})，是典型的技术攻坚型人才。建议将其安排在核心模块开发，负责攻克硬骨头。`;
+            } else if (maxAttr === 'issue' || maxAttr === 'review') {
+                type = '社区领袖';
+                typeColor = 'bg-purple-500/20 text-purple-300 border-purple-500/30';
+                evaluation = `该开发者在社区协作中表现活跃 (Review/Issue 高)，具备良好的沟通能力和代码审查眼光。非常适合担任 Maintainer 或 Mentor 角色。`;
+            } else if (maxAttr === 'docs') {
+                type = '布道者';
+                typeColor = 'bg-amber-500/20 text-amber-300 border-amber-500/30';
+                evaluation = `该开发者注重文档和知识传播 (Docs: ${dna.docs.toFixed(0)})，是社区文化的有力传播者。建议邀请其参与技术写作或社区运营工作。`;
+            } else {
+                evaluation = `该开发者综合能力均衡，影响力正在稳步提升 (Influence: ${dna.influence.toFixed(0)})。是社区的中坚力量，值得长期培养。`;
+            }
+
+            // 填充 UI
+            document.getElementById('dna-name').textContent = name;
+            document.getElementById('dna-link').href = `https://github.com/${name}`;
+            document.getElementById('dna-avatar').src = `https://github.com/${name}.png`;
+            document.getElementById('dna-role').textContent = score > 4 ? '核心 Maintainer' : score > 1 ? '活跃贡献者' : '一般贡献者';
+            
+            const typeEl = document.getElementById('dna-type');
+            typeEl.textContent = type;
+            typeEl.className = `px-2 py-0.5 rounded text-xs font-medium border ${typeColor}`;
+            
+            // AI 打字机效果
+            const aiTextEl = document.getElementById('dna-analysis');
+            aiTextEl.textContent = '';
+            typeWriterSimple(aiTextEl, evaluation);
+            
+            // 显示卡片
+            card.classList.remove('hidden');
+            
+            // 渲染雷达图
+            renderDNARadar(dna);
+        }
+
+        function renderDNARadar(dna) {
+            const chartDom = document.getElementById('dna-radar');
+            let chart = echarts.getInstanceByDom(chartDom);
+            if (chart) chart.dispose();
+            chart = echarts.init(chartDom);
+            
+            chart.setOption({
+                backgroundColor: 'transparent',
+                radar: {
+                    indicator: [
+                        { name: 'Code', max: 100 },
+                        { name: 'Issue', max: 100 },
+                        { name: 'Review', max: 100 },
+                        { name: 'Docs', max: 100 },
+                        { name: 'Influence', max: 100 }
+                    ],
+                    center: ['50%', '50%'],
+                    radius: '70%',
+                    splitNumber: 4,
+                    axisName: { color: '#94a3b8', fontSize: 10 },
+                    splitArea: { areaStyle: { color: ['rgba(255,255,255,0.02)', 'rgba(255,255,255,0.05)'] } },
+                    axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } },
+                    splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } }
+                },
+                series: [{
+                    type: 'radar',
+                    data: [{
+                        value: [dna.code, dna.issue, dna.review, dna.docs, dna.influence],
+                        name: 'Capability',
+                        symbol: 'none',
+                        lineStyle: { width: 2, color: '#8b5cf6' },
+                        areaStyle: { color: 'rgba(139, 92, 246, 0.3)' }
+                    }]
+                }]
+            });
+        }
+
+        function updateContributorsTable() {
+            const container = document.getElementById('contributors-table');
+            if (!repoData.network?.nodes) {
+                container.innerHTML = '<tr><td colspan="4" class="px-6 py-4 text-center text-slate-400">暂无数据</td></tr>';
+                return;
+            }
+            
+            // 计算每个节点的连接数
+            const connectionCount = {};
+            (repoData.network.edges || []).forEach(([source, target]) => {
+                connectionCount[source] = (connectionCount[source] || 0) + 1;
+                connectionCount[target] = (connectionCount[target] || 0) + 1;
+            });
+            
+            container.innerHTML = repoData.network.nodes.map(([name, value], i) => `
+                <tr class="border-b border-slate-700/50 hover:bg-slate-700/30 transition-colors">
+                    <td class="px-6 py-4">
+                        <div class="w-8 h-8 flex items-center justify-center">
+                            ${i < 3 ? `<svg class="w-5 h-5 ${i === 0 ? 'text-yellow-400' : i === 1 ? 'text-slate-300' : 'text-amber-600'}" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>` : `<span class="text-slate-400 font-medium">${i + 1}</span>`}
+                        </div>
+                    </td>
+                    <td class="px-6 py-4">
+                        <div class="flex items-center space-x-3">
+                            <div class="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center text-white font-medium">${name.charAt(0).toUpperCase()}</div>
+                            <div>
+                                <p class="text-white font-medium">${name}</p>
+                                <a href="https://github.com/${name}" target="_blank" class="text-blue-400 text-sm hover:underline">@${name}</a>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="px-6 py-4 text-right text-white font-semibold">${value.toFixed(2)}</td>
+                    <td class="px-6 py-4 text-right text-slate-300">${connectionCount[name] || 0}</td>
+                </tr>
+            `).join('');
+        }
+
+        // ==================== 健康度分析 ====================
+        function updateHealthAnalysis() {
+            const nodes = repoData.network?.nodes || [];
+            const edges = repoData.network?.edges || [];
+            const openrankData = getMonthlyData(repoData.openrank);
+            const activityData = getMonthlyData(repoData.activity);
+            
+            // 计算健康度指标
+            const nodeCount = nodes.length;
+            const edgeCount = edges.length;
+            const density = nodeCount > 1 ? (2 * edgeCount) / (nodeCount * (nodeCount - 1)) : 0;
+            
+            // 计算 Bus Factor (前 N 个人占总权重 50% 以上)
+            const totalWeight = nodes.reduce((sum, [, v]) => sum + v, 0);
+            let cumulative = 0, busFactor = 0;
+            for (const [, value] of nodes) {
+                cumulative += value;
+                busFactor++;
+                if (cumulative >= totalWeight * 0.5) break;
+            }
+            
+            // 计算趋势
+            const recentOpenrank = openrankData.values.slice(-6);
+            const trend = recentOpenrank.length >= 2 ? 
+                ((recentOpenrank[recentOpenrank.length - 1] - recentOpenrank[0]) / recentOpenrank[0] * 100).toFixed(1) : 0;
+            
+            // 健康度评分
+            const scores = {
+                activity: Math.min(100, activityData.values.length > 0 ? Math.min(100, activityData.values[activityData.values.length - 1] * 2) : 50),
+                diversity: Math.min(100, nodeCount * 5),
+                sustainability: Math.min(100, 100 - (busFactor <= 2 ? 40 : busFactor <= 5 ? 20 : 0)),
+                connectivity: Math.min(100, density * 500),
+                growth: Math.min(100, 50 + parseFloat(trend))
+            };
+            const healthScore = Math.round(Object.values(scores).reduce((a, b) => a + b, 0) / 5);
+            
+            // 更新健康度仪表盘
+            initHealthGauge(healthScore);
+            initHealthRadar(scores);
+            
+            // 更新风险分析
+            const riskContainer = document.getElementById('risk-analysis');
+            const risks = [];
+            if (busFactor <= 2) risks.push({ level: 'high', title: 'Bus Factor 过低', desc: `当前 Bus Factor = ${busFactor}，项目严重依赖少数核心贡献者` });
+            else if (busFactor <= 4) risks.push({ level: 'medium', title: 'Bus Factor 偏低', desc: `当前 Bus Factor = ${busFactor}，建议培养更多核心贡献者` });
+            if (nodeCount < 10) risks.push({ level: 'medium', title: '贡献者数量较少', desc: `仅有 ${nodeCount} 位活跃贡献者，社区规模有限` });
+            if (parseFloat(trend) < -10) risks.push({ level: 'high', title: 'OpenRank 下降', desc: `近期 OpenRank 下降 ${Math.abs(trend)}%，需关注社区活跃度` });
+            
+            riskContainer.innerHTML = risks.length > 0 ? risks.map(r => `
+                <div class="p-4 bg-white/5 border border-white/10 rounded-xl flex items-start space-x-3 hover:bg-white/10 transition-colors">
+                    <div class="w-2 h-2 mt-2 rounded-full ${r.level === 'high' ? 'bg-red-500 shadow-[0_0_10px_rgba(239,68,68,0.5)]' : 'bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.5)]'} flex-shrink-0"></div>
+                    <div>
+                        <p class="text-slate-200 font-medium leading-tight">${r.title}</p>
+                        <p class="text-slate-400 text-sm mt-1">${r.desc}</p>
+                    </div>
+                </div>
+            `).join('') : '<div class="p-4 bg-white/5 border border-white/10 rounded-xl text-slate-400 text-center">暂无明显风险，社区运行良好 👏</div>';
+            
+            // 更新建议
+            const suggestContainer = document.getElementById('suggestions');
+            const suggestions = [
+                { title: '建立 Mentor 机制', desc: '为新贡献者分配导师，加速融入过程' },
+                { title: '增加 Good First Issue', desc: '降低新人参与门槛，吸引更多贡献者' },
+                { title: '定期社区活动', desc: '举办 Hackathon 或线上交流会，增强凝聚力' }
+            ];
+            suggestContainer.innerHTML = suggestions.map((s, i) => `
+                <div class="p-4 bg-white/5 border border-white/10 rounded-xl flex items-start space-x-3 hover:bg-white/10 transition-colors">
+                    <div class="w-6 h-6 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-400 text-xs font-bold flex-shrink-0 border border-emerald-500/30">${i + 1}</div>
+                    <div>
+                        <p class="text-slate-200 font-medium leading-tight">${s.title}</p>
+                        <p class="text-slate-400 text-sm mt-1">${s.desc}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function initHealthGauge(score) {
+            const chartDom = document.getElementById('health-gauge');
+            if (chartDom.offsetParent === null) return;
+            
+            let oldChart = echarts.getInstanceByDom(chartDom);
+            if (oldChart) oldChart.dispose();
+            
+            const chart = echarts.init(chartDom);
+            chart.setOption({
+                series: [{
+                    type: 'gauge',
+                    startAngle: 180,
+                    endAngle: 0,
+                    min: 0,
+                    max: 100,
+                    splitNumber: 5,
+                    itemStyle: {
+                        color: '#58D9F9',
+                        shadowColor: 'rgba(0,138,255,0.45)',
+                        shadowBlur: 10,
+                        shadowOffsetX: 2,
+                        shadowOffsetY: 2
+                    },
+                    progress: {
+                        show: true,
+                        roundCap: true,
+                        width: 18
+                    },
+                    pointer: {
+                        icon: 'path://M2090.36389,615.30999 L2090.36389,615.30999 C2091.48372,615.30999 2092.40383,616.194028 2092.44859,617.312956 L2096.90698,728.755929 C2100.13176,809.343554 2134.07602,809.620173 2138.15,728.978576 L2142.60841,617.312956 C2142.65317,616.194028 2143.57328,615.30999 2144.69311,615.30999 L2144.69311,615.30999 C2146.35046,615.30999 2147.69311,616.65264 2147.69311,618.30999 L2147.69311,726.30999 C2147.69311,763.86595 2126.72076,818.30999 2117.5285,818.30999 C2108.33624,818.30999 2087.36389,763.86595 2087.36389,726.30999 L2087.36389,618.30999 C2087.36389,616.65264 2088.70654,615.30999 2090.36389,615.30999 Z',
+                        length: '75%',
+                        width: 16,
+                        offsetCenter: [0, '5%']
+                    },
+                    axisLine: {
+                        roundCap: true,
+                        lineStyle: { width: 18 }
+                    },
+                    axisTick: { splitNumber: 2, lineStyle: { width: 2, color: '#999' } },
+                    splitLine: { length: 12, lineStyle: { width: 3, color: '#999' } },
+                    axisLabel: { distance: 30, color: '#999', fontSize: 14 },
+                    title: { show: false },
+                    detail: {
+                        backgroundColor: '#fff',
+                        borderColor: '#999',
+                        borderWidth: 2,
+                        width: '60%',
+                        lineHeight: 40,
+                        height: 40,
+                        borderRadius: 8,
+                        offsetCenter: [0, '35%'],
+                        valueAnimation: true,
+                        formatter: function (value) {
+                            return '{value|' + value.toFixed(0) + '}{unit|分}';
+                        },
+                        rich: {
+                            value: {
+                                fontSize: 40,
+                                fontWeight: 'bolder',
+                                color: '#777'
+                            },
+                            unit: {
+                                fontSize: 20,
+                                color: '#999',
+                                padding: [0, 0, -20, 10]
+                            }
+                        }
+                    },
+                    data: [{ value: score }]
+                }]
+            });
+        }
+
+        function initHealthRadar(scores) {
+            const chartDom = document.getElementById('health-radar');
+            if (chartDom.offsetParent === null) return;
+            
+            let oldChart = echarts.getInstanceByDom(chartDom);
+            if (oldChart) oldChart.dispose();
+            
+            const chart = echarts.init(chartDom);
+            chart.setOption({
+                backgroundColor: 'transparent',
+                tooltip: {
+                    trigger: 'item',
+                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                    borderColor: '#334155',
+                    textStyle: { color: '#e2e8f0' }
+                },
+                radar: {
+                    indicator: [
+                        { name: '活跃度 (Activity)', max: 100 },
+                        { name: '影响力 (Influence)', max: 100 },
+                        { name: '协作性 (Collab)', max: 100 },
+                        { name: '稳定性 (Stability)', max: 100 },
+                        { name: '成长性 (Growth)', max: 100 },
+                        { name: '响应力 (Respond)', max: 100 }
+                    ],
+                    center: ['50%', '50%'],
+                    radius: '65%',
+                    shape: 'circle',
+                    splitNumber: 5,
+                    axisName: {
+                        color: '#3b82f6',
+                        fontWeight: 'bold'
+                    },
+                    splitArea: {
+                        areaStyle: {
+                            color: ['rgba(59, 130, 246, 0.1)', 'rgba(59, 130, 246, 0.2)'],
+                            shadowColor: 'rgba(0, 0, 0, 0.3)',
+                            shadowBlur: 10
+                        }
+                    },
+                    axisLine: { lineStyle: { color: 'rgba(255, 255, 255, 0.3)' } },
+                    splitLine: { lineStyle: { color: 'rgba(255, 255, 255, 0.3)' } }
+                },
+                series: [{
+                    type: 'radar',
+                    data: [{
+                        value: [
+                            scores.activity, 
+                            scores.influence, 
+                            scores.collaboration, 
+                            scores.stability, 
+                            scores.growth, 
+                            scores.responsiveness
+                        ],
+                        name: '六维生态雷达',
+                        symbol: 'circle',
+                        symbolSize: 8,
+                        lineStyle: {
+                            width: 3,
+                            color: '#a855f7' // Purple-500
+                        },
+                        areaStyle: {
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: 'rgba(168, 85, 247, 0.6)' },
+                                { offset: 1, color: 'rgba(168, 85, 247, 0.1)' }
+                            ])
+                        },
+                        itemStyle: {
+                            color: '#d8b4fe'
+                        }
+                    }]
+                }]
+            });
+            window.addEventListener('resize', () => chart.resize());
+        }
+
+        // ==================== AI 交互与图谱控制 ====================
+        async function sendChat() {
+            const input = document.getElementById('chat-input');
+            const msg = input.value.trim();
+            if (!msg) return;
+            
+            input.value = '';
+            appendMessage('user', msg);
+            const messageId = 'msg-' + Date.now();
+            appendMessage('ai', '', true, messageId);
+            
+            try {
+                // 准备上下文
+                const openrankData = getMonthlyData(repoData.openrank);
+                const nodes = repoData.network?.nodes || [];
+                const context = {
+                    repo: currentRepo,
+                    trend: parseFloat(calculateTrend(openrankData.values)),
+                    bus_factor: calculateBusFactor(nodes),
+                    density: nodes.length > 0 ? (repoData.network.edges.length / nodes.length).toFixed(2) : 0,
+                    node_count: nodes.length
+                };
+
+                const response = await fetch('http://localhost:8000/api/v1/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        question: msg,
+                        context: context
+                    })
+                });
+
+                if (!response.ok) throw new Error('Server Error');
+                const data = await response.json();
+                
+                // 显示文本回答
+                await typeWriter(messageId, data.answer);
+                
+                // 执行 AI 指令
+                if (data.action) {
+                    executeAIAction(data.action);
+                }
+
+            } catch (e) {
+                console.error(e);
+                document.getElementById(messageId).textContent = 'AI 服务暂时不可用，请稍后重试。';
+            }
+        }
+
+        function executeAIAction(action) {
+            console.log('Executing AI Action:', action);
+            const chart = echarts.getInstanceByDom(document.getElementById('network-chart'));
+            if (!chart) return;
+
+            const type = action.type;
+            const payload = action.payload;
+
+            if (type === 'HIGHLIGHT_NODE') {
+                // 高亮节点
+                const option = chart.getOption();
+                
+                if (payload === 'core') {
+                    // 高亮核心贡献者 (假设 index < 5)
+                    chart.dispatchAction({
+                        type: 'highlight',
+                        seriesIndex: 0,
+                        dataIndex: [0, 1, 2, 3, 4]
+                    });
+                    chart.setOption({
+                         series: [{
+                             data: option.series[0].data.map((node, idx) => {
+                                 if (idx < 5) return { ...node, itemStyle: { color: '#ef4444', shadowBlur: 20, opacity: 1 }, label: { show: true, fontSize: 16 } };
+                                 return { ...node, itemStyle: { opacity: 0.1 }, label: { show: false } };
+                             }),
+                             links: option.series[0].links.map(link => ({ ...link, lineStyle: { opacity: 0.05 } }))
+                         }]
+                    });
+                } else if (payload === 'new') {
+                    // 高亮新人 (假设 index > 20)
+                     chart.setOption({
+                         series: [{
+                             data: option.series[0].data.map((node, idx) => {
+                                 if (idx > option.series[0].data.length - 10) return { ...node, itemStyle: { color: '#f97316', shadowBlur: 20, opacity: 1 }, label: { show: true } };
+                                 return { ...node, itemStyle: { opacity: 0.1 }, label: { show: false } };
+                             })
+                         }]
+                    });
+                }
+            } else if (type === 'RESET_VIEW') {
+                // 重置视图
+                // 重新调用 updateNetworkChart 恢复原状
+                updateNetworkChart();
+            } else if (type === 'SHOW_METRICS') {
+                 document.querySelector('[onclick="showTab(\'content-health\')"]').click();
+            }
+        }
+
+
+        // ==================== AI 助手逻辑 ====================
+        function toggleAI() {
+            const panel = document.getElementById('ai-panel');
+            if (panel.classList.contains('hidden')) {
+                panel.classList.remove('hidden');
+                setTimeout(() => {
+                    panel.classList.remove('scale-95', 'opacity-0');
+                }, 10);
+            } else {
+                panel.classList.add('scale-95', 'opacity-0');
+                setTimeout(() => {
+                    panel.classList.add('hidden');
+                }, 300);
+            }
+        }
+
+        async function generateAIReport() {
+            const btn = document.getElementById('btn-generate-report');
+            btn.disabled = true;
+            btn.innerHTML = '<div class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2"></div>正在分析...';
+
+            // 显示用户请求
+            appendMessage('user', '生成深度诊断报告');
+            
+            // 创建 AI 消息占位
+            const messageId = 'msg-' + Date.now();
+            appendMessage('ai', '', true, messageId);
+
+            // 数据准备
+            const openrankData = getMonthlyData(repoData.openrank);
+            const nodes = repoData.network?.nodes || [];
+            const busFactor = calculateBusFactor(nodes);
+            const trend = calculateTrend(openrankData.values);
+            const density = nodes.length > 0 ? (repoData.network.edges.length / nodes.length).toFixed(2) : 0;
+
+            // 准备发送给后端的上下文
+            const context = {
+                repo: currentRepo,
+                trend: parseFloat(trend),
+                bus_factor: busFactor,
+                density: parseFloat(density),
+                node_count: nodes.length
+            };
+
+            let analysis = '';
+
+            try {
+                // 尝试调用本地后端 API
+                console.log('正在呼叫后端 API...');
+                const response = await fetch('http://localhost:8000/api/v1/chat', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        question: `请分析 ${currentRepo} 的社区健康状况，趋势=${trend}%，BusFactor=${busFactor}，网络密度=${density}`,
+                        context: context
+                    })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    analysis = data.answer;
+                    console.log('后端 API 调用成功');
+                } else {
+                    throw new Error('API Error');
+                }
+
+            } catch (e) {
+                console.warn('后端连接失败，切换回本地生成模式:', e);
+                // Fallback: 本地生成逻辑
+                
+                // 模拟思考延迟（仅在本地模式下）
+                await new Promise(r => setTimeout(r, 1000));
+
+                analysis = `(本地模式) 基于 **${currentRepo}** 的最新数据，我生成了以下诊断报告：\n\n`;
+                
+                // 1. 趋势分析
+                analysis += `📊 **发展趋势**：\n`;
+                if (trend > 10) {
+                    analysis += `项目处于**快速上升期**（增长率 ${trend}%），OpenRank 持续走高，表明社区影响力正在扩大。`;
+                } else if (trend > 0) {
+                    analysis += `项目处于**平稳发展期**（增长率 ${trend}%），OpenRank 保持稳定。`;
+                } else {
+                    analysis += `项目近期**活跃度有所下滑**（下降 ${Math.abs(trend)}%），建议关注核心开发者的留存情况。`;
+                }
+                analysis += `\n\n`;
+
+                // 2. 风险评估
+                analysis += `⚠️ **风险评估**：\n`;
+                if (busFactor <= 2) {
+                    analysis += `检测到**高风险**（Bus Factor = ${busFactor}）。项目严重依赖少数核心维护者，存在单点故障风险。强烈建议引入新的 Maintainer。`;
+                } else if (busFactor <= 5) {
+                    analysis += `存在**中等风险**（Bus Factor = ${busFactor}）。核心团队规模较小，建议开展 Mentorship 计划培养新人。`;
+                } else {
+                    analysis += `社区结构**非常健康**（Bus Factor = ${busFactor}），核心贡献者分布均匀，抗风险能力强。`;
+                }
+                analysis += `\n\n`;
+
+                // 3. 关键建议
+                analysis += `💡 **智能建议**：\n`;
+                analysis += `1. **${trend < 0 ? '激活社区' : '维持增长'}**：${trend < 0 ? '可以通过举办 Hackathon 或发布 Good First Issues 来吸引新贡献者。' : '继续保持当前的 Issue 响应速度，并尝试在社交媒体上进行推广。'}\n`;
+                analysis += `2. **优化协作**：当前协作网络密度为 ${density}，建议${nodes.length < 20 ? '多举办线上交流会增加开发者互动。' : '完善贡献指南，规范协作流程。'}`;
+            }
+            
+            // 开始打字输出结果
+            await typeWriter(messageId, analysis);
+
+            btn.disabled = false;
+            btn.innerHTML = `
+                <div class="flex items-center justify-center space-x-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    <span>重新生成</span>
+                </div>
+            `;
+        }
+
+        function calculateBusFactor(nodes) {
+            const totalWeight = nodes.reduce((sum, [, v]) => sum + v, 0);
+            let cumulative = 0, bf = 0;
+            for (const [, value] of nodes) {
+                cumulative += value;
+                bf++;
+                if (cumulative >= totalWeight * 0.5) break;
+            }
+            return bf;
+        }
+
+        function calculateTrend(values) {
+            if (values.length < 2) return 0;
+            const recent = values.slice(-6);
+            if (recent.length < 2) return 0;
+            return ((recent[recent.length - 1] - recent[0]) / recent[0] * 100).toFixed(1);
+        }
+
+        function appendMessage(role, text, isLoading = false, id = null) {
+            const container = document.getElementById('ai-messages');
+            const div = document.createElement('div');
+            div.className = `flex items-start space-x-3 animate-fade-in mb-4 ${role === 'user' ? 'flex-row-reverse space-x-reverse' : ''}`;
+            
+            if (role === 'ai') {
+                div.innerHTML = `
+                    <div class="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex-shrink-0 flex items-center justify-center text-white text-xs font-bold shadow-lg shadow-blue-500/30 mt-1">AI</div>
+                    <div class="bg-slate-800/90 p-3 rounded-2xl rounded-tl-none border border-slate-700/50 text-slate-200 text-sm shadow-md leading-relaxed max-w-[85%]">
+                        <div id="${id || ''}" class="whitespace-pre-wrap break-words min-h-[20px]">
+                            ${isLoading ? '<div class="flex space-x-1 mt-1"><div class="w-2 h-2 bg-slate-400 rounded-full animate-bounce"></div><div class="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style="animation-delay: 0.2s"></div><div class="w-2 h-2 bg-slate-400 rounded-full animate-bounce" style="animation-delay: 0.4s"></div></div>' : text}
+                        </div>
+                    </div>
+                `;
+            } else {
+                div.innerHTML = `
+                    <div class="w-8 h-8 rounded-full bg-slate-700 flex-shrink-0 flex items-center justify-center text-white text-xs font-bold mt-1">ME</div>
+                    <div class="bg-blue-600 p-3 rounded-2xl rounded-tr-none text-white text-sm shadow-md shadow-blue-600/20 max-w-[85%] break-words">
+                        ${text}
+                    </div>
+                `;
+            }
+            
+            container.appendChild(div);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        async function typeWriter(elementId, text) {
+            const element = document.getElementById(elementId);
+            if (!element) return;
+            element.innerHTML = ''; // 清空 loading 动画
+            
+            // 预处理文本：简单的 Markdown 转 HTML
+            const htmlText = text
+                .replace(/\*\*(.*?)\*\*/g, '<strong class="text-blue-300 font-semibold">$1</strong>')
+                .replace(/\n/g, '<br>');
+
+            // 将 HTML 字符串拆分为标签和普通文本
+            // 正则匹配：HTML标签 或 普通字符
+            const tokens = htmlText.split(/(<[^>]+>)/g).filter(Boolean);
+            
+            for (const token of tokens) {
+                if (token.startsWith('<')) {
+                    // 如果是 HTML 标签，直接追加，不延迟
+                    element.innerHTML += token;
+                } else {
+                    // 如果是文本，逐字打印
+                    const chars = token.split('');
+                    for (const char of chars) {
+                        element.innerHTML += char;
+                        // 自动滚动到底部
+                        const container = document.getElementById('ai-messages');
+                        container.scrollTop = container.scrollHeight;
+                        // 随机打字延迟，增加真实感
+                        await new Promise(r => setTimeout(r, Math.random() * 15 + 10));
+                    }
+                }
+            }
+        }
+
+        // ==================== Tab 切换 ====================
+        function showTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.querySelectorAll('.tab-btn').forEach(el => {
+                el.classList.remove('bg-blue-600', 'text-white');
+                el.classList.add('text-slate-400');
+            });
+            document.getElementById('content-' + tabName).classList.remove('hidden');
+            document.getElementById('tab-' + tabName).classList.add('bg-blue-600', 'text-white');
+            document.getElementById('tab-' + tabName).classList.remove('text-slate-400');
+            
+            // 立即尝试渲染图表（现在有了可见性检查，这很安全）
+            // 使用 requestAnimationFrame 确保 DOM 已经更新可见
+            requestAnimationFrame(() => {
+                if (tabName === 'network') updateNetworkChart();
+                if (tabName === 'health') updateHealthAnalysis();
+                if (tabName === 'timeline') renderTimeline();
+            });
+        }
+
+        // ==================== 初始化 ====================
+        document.addEventListener('DOMContentLoaded', () => {
+            loadRepoData();
+        });
+
+        // ==================== 数据加载逻辑 (快速响应优化) ====================
+        async function loadRepoData() {
+            const repo = document.getElementById('repo-select').value;
+            currentRepo = repo;
+            
+            // 显示 Loading
+            const overlay = document.getElementById('loading-overlay');
+            const loadingText = document.getElementById('loading-text');
+            const loadingProgress = document.getElementById('loading-progress');
+            overlay.classList.remove('hidden');
+            
+            try {
+                // 阶段 1: 快速获取网络图数据
+                loadingText.textContent = '正在获取协作网络...';
+                loadingProgress.textContent = '⚡ 连接后端 API';
+                
+                const response = await fetch(`http://localhost:8000/api/v1/repos/${repo}/analysis`);
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    console.log('后端数据加载成功:', data);
+                    
+                    // 适配后端数据格式（包含历史数据）
+                    repoData = {
+                        network: {
+                            nodes: data.graph_data.nodes.map(n => [n.id, n.value]),
+                            edges: data.graph_data.links.map(l => [l.source, l.target, l.value])
+                        },
+                        openrank: data.openrank || null,
+                        activity: data.activity || null
+                    };
+                    
+                    console.log('[Backend] 历史数据:', {
+                        openrank: repoData.openrank ? 'loaded' : 'null',
+                        activity: repoData.activity ? 'loaded' : 'null'
+                    });
+                    
+                    // 阶段 2: 渲染所有数据（包括历史数据，如果有的话）
+                    loadingProgress.textContent = '✓ 数据已加载';
+                    updateNetworkChart();
+                    updateContributorsTable();
+                    updateHealthAnalysis();
+                    updateDashboard();
+                    renderTimeline();
+                    
+                    // 检查是否成功获取历史数据
+                    if (!repoData.openrank || !repoData.activity) {
+                        console.warn('[Backend] 历史数据不完整，将使用演示数据');
+                        loadDemoHistoryData();
+                        updateDashboard();
+                        renderTimeline();
+                        showToast('⚠️ 历史数据使用演示模式', 'warning');
+                        updateDataSourceStatus(false, true); // 混合模式
+                    } else {
+                        showToast('✓ 全部真实数据已加载', 'success');
+                        updateDataSourceStatus(true, true); // 全真实数据
+                    }
+                    
+                    // 隐藏加载界面
+                    loadingProgress.textContent = '✓ 完成！';
+                    setTimeout(() => {
+                        overlay.classList.add('hidden');
+                    }, 200);
+                    
+                } else {
+                    throw new Error('Backend unavailable');
+                }
+            } catch (e) {
+                console.warn('后端连接失败，切换回纯前端模式:', e);
+                loadingText.textContent = '后端不可用，直连 OpenDigger...';
+                loadingProgress.textContent = '⚠️ 降级模式';
+                
+                // 降级方案：前端直接请求 OpenDigger
+                await loadRepoDataFrontend(repo);
+                
+                // 隐藏加载界面
+                setTimeout(() => {
+                    overlay.classList.add('hidden');
+                }, 200);
+                
+                // 更新视图
+                updateDashboard();
+                updateNetworkChart();
+                updateContributorsTable();
+                updateHealthAnalysis();
+                renderTimeline();
+                
+                // 更新页脚状态（前端直连模式）
+                const hasRealHistory = !!(repoData.openrank && repoData.activity);
+                updateDataSourceStatus(hasRealHistory, false);
+            }
+        }
+        
+        // 旧的异步加载函数已废弃 - 现在历史数据由后端直接返回
+        
+        // Toast 提示
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            const bgColor = type === 'success' ? 'bg-green-600' : type === 'warning' ? 'bg-amber-600' : 'bg-blue-600';
+            toast.className = `fixed bottom-6 right-6 ${bgColor} text-white px-6 py-3 rounded-lg shadow-lg z-50 animate-fade-in font-medium`;
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(20px)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+        
+        // 更新页脚数据状态
+        function updateDataSourceStatus(isRealData, hasBackend = true) {
+            const indicator = document.getElementById('status-indicator');
+            const text = document.getElementById('data-source-text');
+            const backendStatus = document.getElementById('backend-status');
+            
+            if (isRealData) {
+                indicator.className = 'w-2 h-2 rounded-full bg-green-500 animate-pulse';
+                text.innerHTML = '<span class="text-green-400 font-medium">● 全真实数据</span> - 网络图、历史趋势均来自 OpenDigger API';
+                text.className = 'text-slate-300';
+            } else {
+                indicator.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+                text.innerHTML = '<span class="text-amber-400 font-medium">◐ 混合模式</span> - 网络图真实 | 历史趋势为动态生成的演示数据';
+                text.className = 'text-slate-300';
+            }
+            
+            if (hasBackend) {
+                backendStatus.innerHTML = '<span class="text-green-400">● 后端: FastAPI (已连接)</span>';
+            } else {
+                backendStatus.innerHTML = '<span class="text-amber-400">◐ 前端直连模式</span>';
+            }
+        }
+
+        async function loadOpenDiggerHistory(repo) {
+            // 带超时的请求历史数据（5秒超时，避免长时间等待）
+            const timeout = 5000;
+            
+            try {
+                const [openrankRes, activityRes] = await Promise.all([
+                    Promise.race([
+                        fetch(`https://oss.x-lab.info/open_digger/github/${repo}/openrank.json`),
+                        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), timeout))
+                    ]),
+                    Promise.race([
+                        fetch(`https://oss.x-lab.info/open_digger/github/${repo}/activity.json`),
+                        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), timeout))
+                    ])
+                ]);
+                
+                if (openrankRes.ok) repoData.openrank = await openrankRes.json();
+                if (activityRes.ok) repoData.activity = await activityRes.json();
+            } catch (err) {
+                console.warn('历史数据加载失败（超时或网络问题）:', err);
+                // 不抛出错误，继续使用网络图数据
+            }
+        }
+
+        async function loadRepoDataFrontend(repo) {
+            // 原有的纯前端加载逻辑
+            const [networkRes, openrankRes, activityRes] = await Promise.all([
+                fetch(`https://oss.x-lab.info/open_digger/github/${repo}/developer_network.json`),
+                fetch(`https://oss.x-lab.info/open_digger/github/${repo}/openrank.json`),
+                fetch(`https://oss.x-lab.info/open_digger/github/${repo}/activity.json`)
+            ]);
+
+            if (networkRes.ok) repoData.network = await networkRes.json();
+            if (openrankRes.ok) repoData.openrank = await openrankRes.json();
+            if (activityRes.ok) repoData.activity = await activityRes.json();
+        }
+
+        // ==================== 沙盘推演逻辑 ====================
+        async function runSimulation() {
+            const funding = parseInt(document.querySelector('input[type="range"][max="1000000"]').value);
+            const newDevs = parseInt(document.querySelector('input[type="range"][max="10"]').value);
+            const coreLeaving = document.getElementById('chk-core-leave').checked;
+            
+            const btn = document.getElementById('btn-run-sim');
+            const loading = document.getElementById('sim-loading');
+            const empty = document.getElementById('sim-empty');
+            const reportCard = document.getElementById('sim-report');
+            
+            // UI 状态切换
+            btn.disabled = true;
+            btn.classList.add('opacity-75', 'cursor-not-allowed');
+            loading.classList.remove('hidden');
+            empty.classList.add('hidden');
+            reportCard.classList.add('hidden');
+            
+            // 准备当前图数据
+            const currentNodes = repoData.network?.nodes?.map(n => ({id: n[0], openrank: n[1]})) || [];
+            const currentLinks = repoData.network?.edges?.map(e => ({source: e[0], target: e[1], value: e[2]})) || [];
+            
+            // 计算当前真实指标作为基准
+            const currentNodeCount = currentNodes.length;
+            const currentEdgeCount = currentLinks.length;
+            const currentDensity = currentNodeCount > 1 ? 
+                (2 * currentEdgeCount) / (currentNodeCount * (currentNodeCount - 1)) : 0;
+            
+            // 计算当前 Bus Factor（前N个节点贡献50%的权重）
+            const sortedNodes = [...currentNodes].sort((a, b) => b.openrank - a.openrank);
+            const totalOpenrank = sortedNodes.reduce((sum, n) => sum + n.openrank, 0);
+            let cumulative = 0;
+            let currentBusFactor = 0;
+            for (const node of sortedNodes) {
+                cumulative += node.openrank;
+                currentBusFactor++;
+                if (cumulative >= totalOpenrank * 0.5) break;
+            }
+            
+            console.log('[Simulation] 当前指标:', {
+                nodes: currentNodeCount,
+                edges: currentEdgeCount,
+                density: currentDensity.toFixed(4),
+                busFactor: currentBusFactor
+            });
+            
+            // 如果没有真实数据，构造一些 mock 数据防止报错
+            const safeGraphData = {
+                nodes: currentNodes.length > 0 ? currentNodes : [{id: 'A', openrank: 1}, {id: 'B', openrank: 1}],
+                links: currentLinks.length > 0 ? currentLinks : [{source: 'A', target: 'B', value: 1}],
+                density: currentDensity
+            };
+
+            try {
+                console.log('开始推演...', { funding, newDevs, coreLeaving });
+                
+                const response = await fetch('http://localhost:8000/api/v1/simulation/run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        graph_data: safeGraphData,
+                        params: {
+                            new_funding: funding,
+                            new_developers: newDevs,
+                            core_leaving: coreLeaving,
+                            current_bus_factor: currentBusFactor
+                        }
+                    })
+                });
+
+                if (!response.ok) throw new Error('Simulation failed');
+                
+                const result = await response.json();
+                console.log('[Simulation] 推演结果:', result.metrics);
+                
+                // 更新指标仪表盘（使用真实的当前值作为旧值）
+                const metrics = document.getElementById('sim-metrics');
+                metrics.classList.remove('hidden');
+                metrics.classList.add('grid');
+                
+                const ctx = result.metrics;
+                // Bus Factor
+                updateMetricDiff('bf', currentBusFactor, ctx.bus_factor);
+                // Density
+                updateMetricDiff('density', currentDensity, ctx.density);
+                // Nodes
+                updateMetricDiff('nodes', currentNodeCount, ctx.total_nodes);
+
+                // 渲染新图谱
+                renderSimulationGraph(result.graph_data);
+                
+                // 显示 AI 报告 (三折叠)
+                reportCard.classList.remove('hidden');
+                
+                // 解析 AI 报告
+                const sections = parseAIReport(result.ai_report);
+                
+                // 清空旧内容
+                document.getElementById('report-insight').innerHTML = '';
+                document.getElementById('report-risk').innerHTML = '';
+                document.getElementById('report-action').innerHTML = '';
+                
+                // 依次打字机显示
+                if (sections.insight) await typeWriterSimple(document.getElementById('report-insight'), sections.insight);
+                if (sections.risk) await typeWriterSimple(document.getElementById('report-risk'), sections.risk);
+                if (sections.action) await typeWriterSimple(document.getElementById('report-action'), sections.action);
+                
+            } catch (e) {
+                console.error('推演失败:', e);
+                alert('推演服务连接失败，请确保后端已启动。\n' + e.message);
+            } finally {
+                loading.classList.add('hidden');
+                btn.disabled = false;
+                btn.classList.remove('opacity-75', 'cursor-not-allowed');
+            }
+        }
+
+        function parseAIReport(text) {
+            console.log('[AI Report] 原始文本:', text);
+            
+            const result = {
+                insight: '',
+                risk: '',
+                action: ''
+            };
+            
+            // 尝试多种分段策略
+            
+            // 策略1: 按【标题】分割
+            if (text.includes('【')) {
+                const parts = text.split(/(?=【)/);
+                parts.forEach(part => {
+                    if (part.includes('深度洞察') || part.includes('洞察')) {
+                        result.insight = part.replace(/【.*?】/, '').trim();
+                    } else if (part.includes('风险预警') || part.includes('风险')) {
+                        result.risk = part.replace(/【.*?】/, '').trim();
+                    } else if (part.includes('治理良方') || part.includes('建议') || part.includes('治理')) {
+                        result.action = part.replace(/【.*?】/, '').trim();
+                    }
+                });
+            }
+            
+            // 策略2: 按emoji标记分割
+            if (!result.insight && !result.risk && !result.action) {
+                const emojiSplit = text.split(/[🔮⚠️💊]/);
+                if (emojiSplit.length > 1) {
+                    result.insight = emojiSplit[1]?.trim() || '';
+                    result.risk = emojiSplit[2]?.trim() || '';
+                    result.action = emojiSplit[3]?.trim() || '';
+                }
+            }
+            
+            // 策略3: 简单三等分（如果文本较短且没有明显分段）
+            if (!result.insight && !result.risk && !result.action && text.length < 500) {
+                const sentences = text.split(/[。！]/);
+                const third = Math.ceil(sentences.length / 3);
+                result.insight = sentences.slice(0, third).join('。') + '。';
+                result.risk = sentences.slice(third, third * 2).join('。') + '。';
+                result.action = sentences.slice(third * 2).join('。');
+            }
+            
+            // 策略4: 全部作为洞察（降级方案）
+            if (!result.insight && !result.risk && !result.action) {
+                result.insight = text;
+                result.risk = '系统根据当前变化，建议密切关注核心成员动态和新人融入情况。';
+                result.action = '建议：1) 为新成员提供导师计划 2) 增强文档和知识传承 3) 定期评估团队健康度';
+            }
+            
+            // 如果某个部分为空，使用默认文本
+            if (!result.insight.trim()) {
+                result.insight = text || '根据推演结果，社区将经历结构性变化，需要关注成员协作模式的调整。';
+            }
+            if (!result.risk.trim()) {
+                result.risk = '当前推演场景下，主要风险在于新成员融入速度和核心知识传承效率。';
+            }
+            if (!result.action.trim()) {
+                result.action = '建议加强新人培训、建立导师制度，并优化协作流程以提高团队凝聚力。';
+            }
+            
+            console.log('[AI Report] 解析结果:', result);
+            return result;
+        }
+
+        function updateMetricDiff(id, oldVal, newVal) {
+            const elNew = document.getElementById(`metric-${id}-new`);
+            const elOld = document.getElementById(`metric-${id}-old`);
+            const elDiff = document.getElementById(`metric-${id}-diff`);
+            
+            // 根据指标类型选择精度
+            const isInteger = id === 'nodes' || id === 'bf';
+            const precision = isInteger ? 0 : 4;
+            
+            // 格式化显示值
+            const formatVal = (val) => isInteger ? Math.round(val) : val.toFixed(precision);
+            
+            elNew.textContent = formatVal(newVal);
+            elOld.textContent = formatVal(oldVal);
+            
+            const diff = newVal - oldVal;
+            const diffPercent = oldVal !== 0 ? ((diff / oldVal) * 100).toFixed(1) : 0;
+            
+            if (Math.abs(diff) < 0.0001 && !isInteger) {
+                // 变化极小，视为无变化
+                elDiff.textContent = '～ 0';
+                elDiff.className = 'text-xs font-bold text-slate-500';
+            } else if (diff > 0) {
+                const diffStr = isInteger ? `+${Math.round(diff)}` : diff.toFixed(precision);
+                elDiff.textContent = `▲ ${diffStr} (${diffPercent > 0 ? '+' : ''}${diffPercent}%)`;
+                elDiff.className = 'text-xs font-bold text-green-400';
+            } else if (diff < 0) {
+                const diffStr = isInteger ? Math.round(diff) : diff.toFixed(precision);
+                elDiff.textContent = `▼ ${diffStr} (${diffPercent}%)`;
+                elDiff.className = 'text-xs font-bold text-red-400';
+            } else {
+                elDiff.textContent = '- 无变化';
+                elDiff.className = 'text-xs font-bold text-slate-500';
+            }
+        }
+
+        function renderSimulationGraph(graphData) {
+            const chartDom = document.getElementById('sim-network-chart');
+            let chart = echarts.getInstanceByDom(chartDom);
+            if (chart) chart.dispose();
+            chart = echarts.init(chartDom);
+            
+            // 增强节点样式：区分新人与老人
+            const enhancedNodes = graphData.nodes.map(node => {
+                if (node.id.startsWith('new_dev')) {
+                    return {
+                        ...node,
+                        symbolSize: 20,
+                        itemStyle: {
+                            color: '#f97316', // Orange-500
+                            shadowBlur: 20,
+                            shadowColor: '#f97316'
+                        },
+                        label: { show: true, color: '#fff', fontWeight: 'bold' }
+                    };
+                }
+                return {
+                    ...node,
+                    itemStyle: { color: '#22c55e', opacity: 0.7 } // Green-500
+                };
+            });
+
+            chart.setOption({
+                backgroundColor: 'transparent',
+                tooltip: {},
+                series: [{
+                    type: 'graph',
+                    layout: 'force',
+                    data: enhancedNodes,
+                    links: graphData.links,
+                    roam: true,
+                    label: { show: false },
+                    force: { repulsion: 150, edgeLength: 60, gravity: 0.1 },
+                    lineStyle: { color: 'rgba(255,255,255,0.2)', curveness: 0.3 }
+                }]
+            });
+            
+            window.addEventListener('resize', () => chart.resize());
+        }
+
+        async function typeWriterSimple(element, text) {
+            element.innerHTML = '';
+            const cursor = document.createElement('span');
+            cursor.className = 'inline-block w-1.5 h-4 bg-indigo-400 ml-1 animate-pulse align-middle';
+            element.appendChild(cursor);
+            
+            for (let i = 0; i < text.length; i++) {
+                element.insertBefore(document.createTextNode(text[i]), cursor);
+                await new Promise(r => setTimeout(r, 20));
+                // 自动滚动到底部
+                element.parentElement.scrollTop = element.parentElement.scrollHeight;
+            }
+            cursor.remove();
+        }
+    </script>
+</body>
+</html>

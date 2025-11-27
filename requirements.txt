@@ -1,0 +1,8 @@
+easygraph
+requests
+networkx
+pandas
+numpy
+matplotlib
+flask
+python-dotenv
